@@ -95,6 +95,12 @@ export default function AppLayout() {
           <Link to="/ayarlar" className={getNavClass('/ayarlar')}>
             <span className="mr-3 opacity-80">⚙️</span> Ayarlar
           </Link>
+          <Link to="/depolar" className={getNavClass('/depolar')}>
+            <span className="mr-3 opacity-80">🏭</span> Depolar
+          </Link>
+          <Link to="/stok-hareketleri" className={getNavClass('/stok-hareketleri')}>
+            <span className="mr-3 opacity-80">🔄</span> Stok Hareketleri
+          </Link>
         </nav>
 
         {/* DİNAMİK KULLANICI PROFİLİ */}

@@ -6,6 +6,8 @@ import CurrentAccountsPage from './features/currentAccounts/pages/CurrentAccount
 import OrdersPage from './features/orders/pages/OrdersPage';
 import LoginPage from './features/auth/pages/LoginPage'; 
 import SettingsPage from './features/settings/pages/SettingsPage';
+import WarehousesPage from './features/warehouses/pages/WarehousesPage';
+import StockMovementsPage from './features/stockMovements/pages/StockMovementsPage';
 
 // Tarayıcının hafızasında token (bilet) var mı diye bakan küçük koruma kalkanı
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
@@ -30,6 +32,8 @@ function App() {
           <Route path="cariler" element={<CurrentAccountsPage />} />
           <Route path="siparisler" element={<OrdersPage />} />
           <Route path="/ayarlar" element={<SettingsPage />} />
+          <Route path="depolar" element={<WarehousesPage />} />
+          <Route path="stok-hareketleri" element={<StockMovementsPage />} />
         </Route>
       </Routes>
     </BrowserRouter>
