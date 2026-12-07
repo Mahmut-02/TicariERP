@@ -24,6 +24,13 @@ public class StockMovementsController : ControllerBase
         return Ok(movements);
     }
 
+    [HttpGet("balances")]
+    public async Task<IActionResult> GetBalances([FromQuery] Guid? productId)
+    {
+        var balances = await _stockMovementService.GetWarehouseBalancesAsync(productId);
+        return Ok(balances);
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateStockMovementDto dto)
     {

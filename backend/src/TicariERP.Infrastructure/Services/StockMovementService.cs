@@ -181,6 +181,32 @@ public class StockMovementService : IStockMovementService
         }
     }
 
+    public async Task<List<WarehouseStockBalanceDto>> GetWarehouseBalancesAsync(Guid? productId = null)
+    {
+        var query = _context.StockMovements
+            .Include(sm => sm.Warehouse)
+            .AsQueryable();
+
+        if (productId.HasValue)
+            query = query.Where(sm => sm.ProductId == productId.Value);
+
+        var movements = await query.ToListAsync();
+
+        return movements
+            .GroupBy(sm => new { sm.ProductId, sm.WarehouseId, sm.Warehouse.Code, sm.Warehouse.Name })
+            .Select(g => new WarehouseStockBalanceDto
+            {
+                ProductId = g.Key.ProductId,
+                WarehouseId = g.Key.WarehouseId,
+                WarehouseCode = g.Key.Code,
+                WarehouseName = g.Key.Name,
+                Quantity = g.Sum(sm => IsInflow(sm.MovementType) ? sm.Quantity : -sm.Quantity)
+            })
+            .Where(x => x.Quantity != 0)
+            .OrderBy(x => x.WarehouseCode)
+            .ToList();
+    }
+
     private static bool IsInflow(StockMovementType type) => type is
         StockMovementType.PurchaseIn or
         StockMovementType.TransferIn or
