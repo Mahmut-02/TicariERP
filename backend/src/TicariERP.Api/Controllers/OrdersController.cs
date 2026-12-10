@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using TicariERP.Application.DTOs.Orders;
 using TicariERP.Application.Interfaces;
-using System;
 
 namespace TicariERP.Api.Controllers;
 
@@ -19,7 +18,6 @@ public class OrdersController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
-        // Tüm siparişleri, içindeki ürün kalemleri ve cari hesap (müşteri) detaylarıyla birlikte getirir.
         var orders = await _orderService.GetAllAsync();
         return Ok(orders);
     }
@@ -38,20 +36,21 @@ public class OrdersController : ControllerBase
         }
     }
 
-    // YENİ EKLENEN KISIM: React (Frontend) tarafındaki "İptal Et / Sil" butonunu karşılayacak olan metot
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(Guid id)
     {
         try
         {
-            // Siparişi silmek için servise yönlendiriyoruz (Serviste DeleteAsync metodu eklenmiş olmalı)
             await _orderService.DeleteAsync(id);
-            return Ok(new { Message = "Sipariş / Fatura başarıyla silindi." });
+            return Ok(new { message = "Sipariş iptal edildi ve stoklar depoya iade edildi." });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
         }
         catch (Exception ex)
         {
-            // Silme işleminde bir hata oluşursa Frontend'i kitlemeden uyarı veriyoruz
-            return BadRequest(new { Message = "Sipariş silinirken hata oluştu: " + ex.Message });
+            return BadRequest(new { message = "Sipariş silinirken hata oluştu: " + ex.Message });
         }
     }
 }

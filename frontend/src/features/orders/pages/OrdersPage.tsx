@@ -117,12 +117,18 @@ export default function OrdersPage() {
   };
 
   const handleDelete = (id: string) => {
-    if (window.confirm('Bu siparişi tamamen silmek istediğinize emin misiniz?')) {
-      axios.delete(`${API_BASE}/Orders/${id}`, getAuthHeaders())
-        .then(() => fetchData())
-        .catch(err => setError(err.response?.data?.message || 'Sipariş silinemedi.'));
-    }
-  };
+  if (window.confirm('Bu siparişi iptal etmek istediğinize emin misiniz? Düşülen stoklar depoya iade edilecektir.')) {
+    setError(null);
+    setSuccess(null);
+
+    axios.delete(`${API_BASE}/Orders/${id}`, getAuthHeaders())
+      .then(res => {
+        setSuccess(res.data?.message || 'Sipariş iptal edildi ve stoklar iade edildi.');
+        fetchData();
+      })
+      .catch(err => setError(err.response?.data?.message || 'Sipariş silinemedi.'));
+  }
+};
 
   // PDF OLUŞTURMA FONKSİYONU
   const generateInvoice = (order: any) => {

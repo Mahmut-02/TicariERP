@@ -97,9 +97,15 @@ public class OrderService : IOrderService
     public async Task DeleteAsync(Guid id)
     {
         var order = await _orderRepository.GetByIdAsync(id);
-        if (order != null)
+        if (order == null)
+            throw new InvalidOperationException("Silinecek sipariş bulunamadı.");
+
+        if (!string.IsNullOrWhiteSpace(order.OrderNumber))
         {
-            await _orderRepository.DeleteAsync(order);
+            await _stockMovementService.ReverseOrderMovementsAsync(order.OrderNumber);
         }
+
+        await _orderRepository.DeleteAsync(order);
     }
+
 }

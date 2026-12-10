@@ -8,4 +8,5 @@ public interface IStockMovementService
     Task<StockMovementDto> CreateMovementAsync(CreateStockMovementDto dto);
     Task TransferStockAsync(TransferStockDto dto);
     Task<List<WarehouseStockBalanceDto>> GetWarehouseBalancesAsync(Guid? productId = null);
+    Task ReverseOrderMovementsAsync(string orderNumber);
 }

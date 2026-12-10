@@ -207,6 +207,61 @@ public class StockMovementService : IStockMovementService
             .ToList();
     }
 
+    public async Task ReverseOrderMovementsAsync(string orderNumber)
+    {
+        if (string.IsNullOrWhiteSpace(orderNumber))
+            return;
+
+        var salesMovements = await _context.StockMovements
+            .Where(sm => sm.ReferenceNo == orderNumber && sm.MovementType == StockMovementType.SalesOut)
+            .ToListAsync();
+
+        if (salesMovements.Count == 0)
+            return;
+
+        var alreadyReversed = await _context.StockMovements
+            .AnyAsync(sm => sm.ReferenceNo == orderNumber && sm.MovementType == StockMovementType.ReturnIn);
+
+        if (alreadyReversed)
+            return;
+
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+        try
+        {
+            var now = DateTime.UtcNow;
+
+            foreach (var sale in salesMovements)
+            {
+                var returnMovement = new StockMovement
+                {
+                    ProductId = sale.ProductId,
+                    WarehouseId = sale.WarehouseId,
+                    MovementType = StockMovementType.ReturnIn,
+                    Quantity = sale.Quantity,
+                    ReferenceNo = orderNumber,
+                    Description = $"Sipariş iptali stok iadesi ({orderNumber})",
+                    MovementDate = now
+                };
+
+                _context.StockMovements.Add(returnMovement);
+
+                var product = await _context.Products.FindAsync(sale.ProductId);
+                if (product != null)
+                {
+                    product.StockQuantity += Convert.ToInt32(sale.Quantity);
+                }
+            }
+
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
+    }
+
     private static bool IsInflow(StockMovementType type) => type is
         StockMovementType.PurchaseIn or
         StockMovementType.TransferIn or
