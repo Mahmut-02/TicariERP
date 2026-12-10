@@ -3,108 +3,171 @@ import axios from 'axios';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
+interface Warehouse {
+  id: string;
+  code: string;
+  name: string;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+interface WarehouseStockBalance {
+  productId: string;
+  warehouseId: string;
+  warehouseCode: string;
+  warehouseName: string;
+  quantity: number;
+}
+
+const API_BASE = 'http://localhost:5285/api';
+
 export default function OrdersPage() {
   const [orders, setOrders] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [accounts, setAccounts] = useState<any[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [balances, setBalances] = useState<WarehouseStockBalance[]>([]);
 
   const [currentAccountId, setCurrentAccountId] = useState('');
+  const [warehouseId, setWarehouseId] = useState('');
   const [productId, setProductId] = useState('');
   const [quantity, setQuantity] = useState('1');
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const getAuthHeaders = () => ({
+    headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+  });
 
   const fetchData = () => {
-    axios.get('http://localhost:5285/api/Orders')
+    const auth = getAuthHeaders();
+
+    axios.get(`${API_BASE}/Orders`, auth)
       .then(res => {
-        const sortedOrders = [...res.data].sort((a: any, b: any) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime());
+        const sortedOrders = [...res.data].sort(
+          (a: any, b: any) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime()
+        );
         setOrders(sortedOrders);
       })
-      .catch(err => console.log(err));
+      .catch(err => console.error('Siparişler alınamadı:', err));
 
-    axios.get('http://localhost:5285/api/Products').then(res => setProducts(res.data)).catch(console.log);
-    axios.get('http://localhost:5285/api/CurrentAccounts').then(res => setAccounts(res.data)).catch(console.log);
+    axios.get(`${API_BASE}/Products`, auth)
+      .then(res => setProducts(res.data))
+      .catch(err => console.error('Ürünler alınamadı:', err));
+
+    axios.get(`${API_BASE}/CurrentAccounts`, auth)
+      .then(res => setAccounts(res.data))
+      .catch(err => console.error('Cariler alınamadı:', err));
+
+    axios.get<Warehouse[]>(`${API_BASE}/Warehouses`, auth)
+      .then(res => {
+        const activeWarehouses = res.data.filter(w => w.isActive);
+        setWarehouses(activeWarehouses);
+        if (!warehouseId && activeWarehouses.length > 0) {
+          const defaultWh = activeWarehouses.find(w => w.isDefault) || activeWarehouses[0];
+          setWarehouseId(defaultWh.id);
+        }
+      })
+      .catch(err => console.error('Depolar alınamadı:', err));
+
+    axios.get<WarehouseStockBalance[]>(`${API_BASE}/StockMovements/balances`, auth)
+      .then(res => setBalances(res.data))
+      .catch(err => console.error('Depo bakiyeleri alınamadı:', err));
   };
 
   useEffect(() => {
     fetchData();
   }, []);
 
+  // Seçilen depodaki ürünün net stoğunu hesaplar
+  const getProductWarehouseStock = (pId: string): number => {
+    if (!warehouseId) return 0;
+    const record = balances.find(b => b.productId === pId && b.warehouseId === warehouseId);
+    return record ? record.quantity : 0;
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentAccountId || !productId) return alert("Lütfen müşteri ve ürün seçtiğinizden emin olun.");
+    setError(null);
+    setSuccess(null);
 
-   const payload = {
-      currentAccountId: currentAccountId,
+    if (!currentAccountId || !warehouseId || !productId) {
+      setError('Lütfen müşteri, sevkiyat deposu ve ürün seçtiğinizden emin olun.');
+      return;
+    }
+
+    const payload = {
+      currentAccountId,
+      warehouseId,
       orderDate: new Date().toISOString(),
-      details: [{ productId: productId, quantity: Number(quantity) }]
+      details: [{ productId, quantity: Number(quantity) }]
     };
 
-    axios.post('http://localhost:5285/api/Orders', payload)
-      .then(() => {
+    axios.post(`${API_BASE}/Orders`, payload, getAuthHeaders())
+      .then(res => {
+        setSuccess(res.data?.message || 'Sipariş oluşturuldu ve depo stoğu düşüldü.');
         fetchData();
         setProductId('');
         setQuantity('1');
       })
-      .catch(err => alert("Sipariş oluşturulamadı: " + (err.response?.data?.message || err.message)));
+      .catch(err => {
+        const msg = err.response?.data?.message || err.message || 'Sipariş oluşturulamadı.';
+        setError(msg);
+      });
   };
-  const handleDelete = (id: number) => {
-    if(window.confirm("Bu siparişi tamamen silmek istediğinize emin misiniz?")) {
-      axios.delete(`http://localhost:5285/api/Orders/${id}`)
-        .then(() => fetchData());
+
+  const handleDelete = (id: string) => {
+    if (window.confirm('Bu siparişi tamamen silmek istediğinize emin misiniz?')) {
+      axios.delete(`${API_BASE}/Orders/${id}`, getAuthHeaders())
+        .then(() => fetchData())
+        .catch(err => setError(err.response?.data?.message || 'Sipariş silinemedi.'));
     }
   };
 
   // PDF OLUŞTURMA FONKSİYONU
   const generateInvoice = (order: any) => {
     const doc = new jsPDF();
-    const orderNo = `SP-${order.id.substring(0,8).toUpperCase()}`;
+    const orderNo = order.orderNumber || `SP-${order.id.substring(0, 8).toUpperCase()}`;
     const date = new Date(order.orderDate).toLocaleDateString('tr-TR');
     const customerName = order.currentAccount?.name || 'Bilinmeyen Musteri';
 
-    // Şirket Başlığı
     doc.setFontSize(20);
-    doc.setTextColor(15, 23, 42); // slate-900
-    doc.text("TICARI ERP", 14, 22);
-    
-    doc.setFontSize(10);
-    doc.setTextColor(100, 116, 139); // slate-500
-    doc.text("Merkez Sube - Teknoloji A.S.", 14, 30);
-    
-    // Fatura Başlığı
-    doc.setFontSize(16);
-    doc.setTextColor(37, 99, 235); // blue-600
-    doc.text("SATIS FATURASI", 14, 45);
+    doc.setTextColor(15, 23, 42);
+    doc.text('TICARI ERP', 14, 22);
 
-    // Müşteri ve Fiş Bilgileri
+    doc.setFontSize(10);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Merkez Sube - Teknoloji A.S.', 14, 30);
+
+    doc.setFontSize(16);
+    doc.setTextColor(37, 99, 235);
+    doc.text('SATIS FATURASI', 14, 45);
+
     doc.setFontSize(11);
     doc.setTextColor(51, 65, 85);
     doc.text(`Fatura No: ${orderNo}`, 14, 55);
     doc.text(`Tarih: ${date}`, 14, 62);
     doc.text(`Musteri: ${customerName}`, 14, 69);
 
-    // Tablo (Sipariş Kalemleri)
-    // Not: MVP'de detaylı orderItems dönmüyorsa bile genel tutarı yazdırıyoruz
     autoTable(doc, {
       startY: 80,
       head: [['Aciklama', 'Tutar (TL)']],
-      body: [
-        ['Siparis Bedeli', `${order.totalAmount.toLocaleString('tr-TR')} TL`]
-      ],
+      body: [['Siparis Bedeli', `${order.totalAmount.toLocaleString('tr-TR')} TL`]],
       theme: 'grid',
       headStyles: { fillColor: [37, 99, 235] },
       margin: { top: 10 }
     });
 
-    // Toplam Tutar Alanı
     const finalY = (doc as any).lastAutoTable.finalY || 80;
     doc.setFontSize(12);
-    doc.setFont("helvetica", "bold");
+    doc.setFont('helvetica', 'bold');
     doc.text(`GENEL TOPLAM: ${order.totalAmount.toLocaleString('tr-TR')} TL`, 14, finalY + 15);
 
-    // PDF'i yeni sekmede aç veya indir
     doc.save(`Fatura_${orderNo}.pdf`);
   };
 
-  const cardClasses = "bg-white p-6 rounded-2xl shadow-md shadow-slate-200/60 hover:shadow-2xl hover:shadow-slate-300/60 hover:-translate-y-2 transition-all duration-300 ease-out flex flex-col group";
+  const cardClasses =
+    'bg-white p-6 rounded-2xl shadow-md shadow-slate-200/60 hover:shadow-2xl hover:shadow-slate-300/60 hover:-translate-y-2 transition-all duration-300 ease-out flex flex-col group';
 
   return (
     <div className="space-y-8 animate-fade-in">
@@ -112,37 +175,103 @@ export default function OrdersPage() {
         <h2 className="text-2xl font-bold text-slate-800 tracking-tight">Siparişler ve Satışlar</h2>
       </div>
 
+      {error && (
+        <div className="p-4 bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium rounded-xl">
+          {error}
+        </div>
+      )}
+
+      {success && (
+        <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-medium rounded-xl">
+          {success}
+        </div>
+      )}
+
       <div className="bg-white p-6 rounded-2xl shadow-md shadow-slate-200/60 hover:shadow-lg transition-all duration-300">
         <h3 className="text-lg font-bold text-slate-700 mb-4">🛒 Hızlı Satış Yap</h3>
-        <form onSubmit={handleSubmit} className="flex flex-col md:flex-row gap-4 items-end">
-          <div className="flex-1 w-full">
-            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Müşteri (Cari) Seç</label>
-            <select required value={currentAccountId} onChange={e => setCurrentAccountId(e.target.value)}
-              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all text-slate-700 font-medium cursor-pointer">
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+          <div className="md:col-span-3">
+            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+              Müşteri (Cari) Seç
+            </label>
+            <select
+              required
+              value={currentAccountId}
+              onChange={e => setCurrentAccountId(e.target.value)}
+              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all text-slate-700 font-medium cursor-pointer"
+            >
               <option value="">-- Müşteri Seçin --</option>
-              {accounts.map(acc => <option key={acc.id} value={acc.id}>{acc.name}</option>)}
-            </select>
-          </div>
-          <div className="flex-1 w-full">
-            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Ürün Seç</label>
-            <select required value={productId} onChange={e => setProductId(e.target.value)}
-              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all text-slate-700 font-medium cursor-pointer">
-              <option value="">-- Ürün Seçin --</option>
-              {products.map(p => (
-                <option key={p.id} value={p.id} disabled={p.stockQuantity <= 0}>
-                  {p.name} - {p.price} ₺ {p.stockQuantity <= 0 ? '(Stok Yok)' : `(Stok: ${p.stockQuantity})`}
+              {accounts.map(acc => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.name}
                 </option>
               ))}
             </select>
           </div>
-          <div className="w-24">
-            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Adet</label>
-            <input required type="number" min="1" value={quantity} onChange={e => setQuantity(e.target.value)}
-              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all text-slate-700 font-medium text-center" />
+
+          <div className="md:col-span-3">
+            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+              Sevkiyat Deposu
+            </label>
+            <select
+              required
+              value={warehouseId}
+              onChange={e => {
+                setWarehouseId(e.target.value);
+                setProductId('');
+              }}
+              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all text-slate-700 font-medium cursor-pointer"
+            >
+              <option value="">-- Depo Seçin --</option>
+              {warehouses.map(w => (
+                <option key={w.id} value={w.id}>
+                  {w.code} - {w.name}
+                </option>
+              ))}
+            </select>
           </div>
-          <div className="w-full md:w-auto">
-            <button type="submit"
-              className="px-8 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold rounded-xl shadow-md shadow-emerald-500/30 hover:shadow-lg hover:shadow-emerald-500/50 hover:-translate-y-0.5 transition-all duration-300 w-full md:w-auto">
+
+          <div className="md:col-span-3">
+            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+              Ürün Seç
+            </label>
+            <select
+              required
+              value={productId}
+              onChange={e => setProductId(e.target.value)}
+              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all text-slate-700 font-medium cursor-pointer"
+            >
+              <option value="">-- Ürün Seçin --</option>
+              {products.map(p => {
+                const whStock = getProductWarehouseStock(p.id);
+                return (
+                  <option key={p.id} value={p.id} disabled={whStock <= 0}>
+                    {p.name} - {p.price} ₺ {whStock <= 0 ? '(Depoda Stok Yok)' : `(Depo: ${whStock})`}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          <div className="md:col-span-1">
+            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+              Adet
+            </label>
+            <input
+              required
+              type="number"
+              min="1"
+              value={quantity}
+              onChange={e => setQuantity(e.target.value)}
+              className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all text-slate-700 font-medium text-center"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <button
+              type="submit"
+              className="w-full px-5 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold rounded-xl shadow-md shadow-emerald-500/30 hover:shadow-lg hover:shadow-emerald-500/50 hover:-translate-y-0.5 transition-all duration-300 cursor-pointer"
+            >
               Satışı Tamamla
             </button>
           </div>
@@ -155,39 +284,52 @@ export default function OrdersPage() {
             <div className="flex justify-between items-start mb-4 border-b border-slate-100 pb-4">
               <div>
                 <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Fiş No</div>
-                <div className="text-lg font-bold text-slate-800">SP-{order.id.substring(0,8).toUpperCase()}</div>
+                <div className="text-lg font-bold text-slate-800">
+                  {order.orderNumber || `SP-${order.id.substring(0, 8).toUpperCase()}`}
+                </div>
               </div>
               <div className="text-right">
                 <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Tarih</div>
-                <div className="text-sm font-medium text-slate-600">{new Date(order.orderDate).toLocaleDateString('tr-TR')}</div>
+                <div className="text-sm font-medium text-slate-600">
+                  {new Date(order.orderDate).toLocaleDateString('tr-TR')}
+                </div>
               </div>
             </div>
 
             <div className="flex-1 mb-4">
               <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Müşteri</div>
-              <div className="text-base font-bold text-slate-700 mb-4">{order.currentAccount?.name || 'Bilinmeyen Müşteri'}</div>
+              <div className="text-base font-bold text-slate-700 mb-4">
+                {order.currentAccount?.name || 'Bilinmeyen Müşteri'}
+              </div>
               <div className="bg-slate-50 p-4 rounded-xl border border-slate-100">
                 <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Tutar</div>
-                <div className="text-2xl font-bold text-emerald-600">{order.totalAmount.toLocaleString('tr-TR')} ₺</div>
+                <div className="text-2xl font-bold text-emerald-600">
+                  {order.totalAmount.toLocaleString('tr-TR')} ₺
+                </div>
               </div>
             </div>
-            
+
             <div className="flex gap-2 pt-2 mt-auto">
-              {/* YENİ EKLENEN PDF BUTONU */}
-              <button onClick={() => generateInvoice(order)}
-                className="flex-1 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-600 text-sm font-bold rounded-lg transition-colors border border-blue-100">
+              <button
+                onClick={() => generateInvoice(order)}
+                className="flex-1 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-600 text-sm font-bold rounded-lg transition-colors border border-blue-100 cursor-pointer"
+              >
                 📄 Fatura (PDF)
               </button>
-              
-              <button onClick={() => handleDelete(order.id)}
-                className="flex-1 py-2.5 bg-slate-50 hover:bg-rose-50 text-slate-600 hover:text-rose-600 text-sm font-bold rounded-lg transition-colors border border-slate-100">
+
+              <button
+                onClick={() => handleDelete(order.id)}
+                className="flex-1 py-2.5 bg-slate-50 hover:bg-rose-50 text-slate-600 hover:text-rose-600 text-sm font-bold rounded-lg transition-colors border border-slate-100 cursor-pointer"
+              >
                 İptal Et / Sil
               </button>
             </div>
           </div>
         ))}
         {orders.length === 0 && (
-          <div className="col-span-full py-10 text-center text-slate-400 font-medium">Henüz hiç sipariş / satış bulunmuyor.</div>
+          <div className="col-span-full py-10 text-center text-slate-400 font-medium">
+            Henüz hiç sipariş / satış bulunmuyor.
+          </div>
         )}
       </div>
     </div>

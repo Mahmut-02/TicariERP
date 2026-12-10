@@ -27,11 +27,15 @@ public class OrdersController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateOrderDto dto)
     {
-        // FluentValidation bu aşamada devreye girip hem ana siparişi hem de içindeki ürün kalemlerini kontrol eder.
-        // Hata yoksa sipariş oluşturulur, stoklar düşülür ve veritabanına kaydedilir.
-        await _orderService.AddAsync(dto);
-
-        return Ok(new { Message = "Sipariş başarıyla oluşturuldu ve stoklar güncellendi." });
+        try
+        {
+            await _orderService.AddAsync(dto);
+            return Ok(new { message = "Sipariş oluşturuldu ve depo stokları güncellendi." });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     // YENİ EKLENEN KISIM: React (Frontend) tarafındaki "İptal Et / Sil" butonunu karşılayacak olan metot

@@ -1,20 +1,25 @@
 using TicariERP.Application.DTOs.Orders;
+using TicariERP.Application.DTOs.StockMovements;
 using TicariERP.Application.Interfaces;
 using TicariERP.Domain.Entities;
+using TicariERP.Domain.Enums;
 
 namespace TicariERP.Application.Services;
 
-// Sistemin beyni: Sipariş tutarını hesaplar, stokları düşer ve siparişi oluşturur.
 public class OrderService : IOrderService
 {
     private readonly IOrderRepository _orderRepository;
-    // Stokları kontrol edip düşebilmek için Ürünler Kiler Sorumlusunu da buraya çağırıyorum.
     private readonly IProductRepository _productRepository;
+    private readonly IStockMovementService _stockMovementService;
 
-    public OrderService(IOrderRepository orderRepository, IProductRepository productRepository)
+    public OrderService(
+        IOrderRepository orderRepository,
+        IProductRepository productRepository,
+        IStockMovementService stockMovementService)
     {
         _orderRepository = orderRepository;
         _productRepository = productRepository;
+        _stockMovementService = stockMovementService;
     }
 
     public async Task<IEnumerable<Order>> GetAllAsync()
@@ -24,13 +29,17 @@ public class OrderService : IOrderService
 
     public async Task AddAsync(CreateOrderDto dto)
     {
-        // 1. Ana Sipariş fişini oluşturuyorum
+        if (dto.WarehouseId == Guid.Empty)
+            throw new InvalidOperationException("Sevkiyat deposu seçilmelidir.");
+
+        if (dto.Details == null || dto.Details.Count == 0)
+            throw new InvalidOperationException("Siparişte en az bir ürün olmalıdır.");
+
         var orderId = Guid.NewGuid();
         var order = new Order
         {
             Id = orderId,
             CurrentAccountId = dto.CurrentAccountId,
-            // Tarih boş (01.01.0001) gelirse otomatik şu anki UTC tarihini ata
             OrderDate = dto.OrderDate == default ? DateTime.UtcNow : dto.OrderDate,
             OrderNumber = $"SP-{DateTime.Now:yyyyMMdd}-{Guid.NewGuid().ToString().Substring(0, 4).ToUpper()}",
             TotalAmount = 0
@@ -38,24 +47,22 @@ public class OrderService : IOrderService
 
         decimal calculatedTotal = 0;
 
-        // 2. DTO'nun içindeki sepet kalemlerini (satılan ürünleri) tek tek dönüyorum
+        // 1. Ön Doğrulama: Hiçbir kayıt atmadan önce tüm ürünlerin depo stoklarını kontrol et
         foreach (var detailDto in dto.Details)
         {
-            var product = await _productRepository.GetByIdAsync(detailDto.ProductId);
-            if (product == null)
-                throw new Exception("Siparişteki ürünlerden biri sistemde bulunamadı.");
+            var product = await _productRepository.GetByIdAsync(detailDto.ProductId)
+                ?? throw new InvalidOperationException("Siparişteki ürünlerden biri sistemde bulunamadı.");
 
-            // 3. Stok Kontrolü
-            if (product.StockQuantity < detailDto.Quantity)
-                throw new Exception($"'{product.Name}' adlı ürün için yeterli stok yok. Mevcut Stok: {product.StockQuantity}");
+            var balances = await _stockMovementService.GetWarehouseBalancesAsync(detailDto.ProductId);
+            var warehouseBalance = balances
+                .FirstOrDefault(b => b.WarehouseId == dto.WarehouseId)?.Quantity ?? 0;
 
-            // 4. Stok Düşme
-            product.StockQuantity -= detailDto.Quantity;
-            await _productRepository.UpdateAsync(product);
+            if (warehouseBalance < detailDto.Quantity)
+                throw new InvalidOperationException(
+                    $"'{product.Name}' için seçilen depoda yeterli stok yok. Depo stoğu: {warehouseBalance}");
 
-            // Güvenlik gereği birim fiyatı veritabanındaki gerçek ürün fiyatından alıyoruz
             var unitPrice = product.Price;
-            calculatedTotal += (detailDto.Quantity * unitPrice);
+            calculatedTotal += detailDto.Quantity * unitPrice;
 
             order.OrderDetails.Add(new OrderDetail
             {
@@ -67,11 +74,24 @@ public class OrderService : IOrderService
             });
         }
 
-        // 5. Arka planda güvenli şekilde hesaplanan genel toplam
         order.TotalAmount = calculatedTotal;
 
-        // 6. Kaydet
+        // 2. Ana siparişi kaydet
         await _orderRepository.AddAsync(order);
+
+        // 3. Her kalem için seçilen depodan Satış Çıkışı (SalesOut) hareketi oluştur
+        foreach (var detail in order.OrderDetails)
+        {
+            await _stockMovementService.CreateMovementAsync(new CreateStockMovementDto
+            {
+                ProductId = detail.ProductId,
+                WarehouseId = dto.WarehouseId,
+                MovementType = StockMovementType.SalesOut,
+                Quantity = detail.Quantity,
+                ReferenceNo = order.OrderNumber,
+                Description = $"Sipariş sevkiyatı ({order.OrderNumber})"
+            });
+        }
     }
 
     public async Task DeleteAsync(Guid id)
