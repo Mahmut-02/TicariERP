@@ -83,4 +83,11 @@ public class CurrentAccountsController : ControllerBase
             return BadRequest(new { message = ex.Message });
         }
     }
+
+    [HttpGet("{id}/transactions")]
+    public async Task<IActionResult> GetTransactions(Guid id)
+    {
+        var transactions = await _currentAccountService.GetTransactionsAsync(id);
+        return Ok(transactions);
+    }
 }

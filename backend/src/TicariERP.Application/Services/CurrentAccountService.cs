@@ -75,11 +75,32 @@ public class CurrentAccountService : ICurrentAccountService
         var account = await _repository.GetByIdAsync(id)
             ?? throw new InvalidOperationException("Cari hesap bulunamadı.");
 
-        if (dto.TransactionType == "Borclandirma")
+        bool isDebit = dto.TransactionType == "Borclandirma";
+
+        if (isDebit)
             account.Balance += dto.Amount;
         else
             account.Balance -= dto.Amount;
 
         await _repository.UpdateAsync(account);
+
+        await _repository.AddTransactionAsync(new CurrentAccountTransaction
+        {
+            Id = Guid.NewGuid(),
+            CurrentAccountId = account.Id,
+            TransactionDate = DateTime.UtcNow,
+            TransactionType = isDebit ? "Borclandirma" : "Tahsilat",
+            Debit = isDebit ? dto.Amount : 0,
+            Credit = isDebit ? 0 : dto.Amount,
+            BalanceAfter = account.Balance,
+            Description = string.IsNullOrWhiteSpace(dto.Description)
+                ? (isDebit ? "Manuel borçlandırma" : "Müşteri tahsilatı")
+                : dto.Description.Trim()
+        });
+    }
+
+    public async Task<IEnumerable<CurrentAccountTransaction>> GetTransactionsAsync(Guid currentAccountId)
+    {
+        return await _repository.GetTransactionsByAccountIdAsync(currentAccountId);
     }
 }

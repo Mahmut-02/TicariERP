@@ -96,12 +96,25 @@ public class OrderService : IOrderService
             });
         }
 
-        // 4. Müşterinin cari bakiyesini sipariş tutarı kadar borçlandır
+        // 4. Müşterinin cari bakiyesini borçlandır ve ekstre hareketi oluştur
         var account = await _currentAccountRepository.GetByIdAsync(dto.CurrentAccountId);
         if (account != null)
         {
             account.Balance += order.TotalAmount;
             await _currentAccountRepository.UpdateAsync(account);
+
+            await _currentAccountRepository.AddTransactionAsync(new CurrentAccountTransaction
+            {
+                Id = Guid.NewGuid(),
+                CurrentAccountId = account.Id,
+                TransactionDate = DateTime.UtcNow,
+                TransactionType = "Satis",
+                Debit = order.TotalAmount,
+                Credit = 0,
+                BalanceAfter = account.Balance,
+                ReferenceNo = order.OrderNumber,
+                Description = $"Satış faturası ({order.OrderNumber})"
+            });
         }
     }
 
@@ -116,14 +129,25 @@ public class OrderService : IOrderService
             await _stockMovementService.ReverseOrderMovementsAsync(order.OrderNumber);
         }
 
-        // İptal edilen siparişin tutarını müşterinin cari bakiyesinden düş
+        // İptal edilen siparişin tutarını cari bakiyeden düş ve ekstreye işle
         var account = await _currentAccountRepository.GetByIdAsync(order.CurrentAccountId);
         if (account != null)
         {
             account.Balance -= order.TotalAmount;
             await _currentAccountRepository.UpdateAsync(account);
-        }
 
-        await _orderRepository.DeleteAsync(order);
+            await _currentAccountRepository.AddTransactionAsync(new CurrentAccountTransaction
+            {
+                Id = Guid.NewGuid(),
+                CurrentAccountId = account.Id,
+                TransactionDate = DateTime.UtcNow,
+                TransactionType = "Iptal",
+                Debit = 0,
+                Credit = order.TotalAmount,
+                BalanceAfter = account.Balance,
+                ReferenceNo = order.OrderNumber,
+                Description = $"Sipariş iptali ({order.OrderNumber})"
+            });
+        }
     }
 }

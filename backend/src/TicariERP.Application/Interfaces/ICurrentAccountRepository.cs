@@ -11,4 +11,6 @@ public interface ICurrentAccountRepository
     Task AddAsync(CurrentAccount currentAccount);
     Task UpdateAsync(CurrentAccount currentAccount);
     Task DeleteAsync(Guid id);
+    Task AddTransactionAsync(CurrentAccountTransaction transaction);
+    Task<IEnumerable<CurrentAccountTransaction>> GetTransactionsByAccountIdAsync(Guid currentAccountId);
 }

@@ -47,4 +47,18 @@ public class CurrentAccountRepository : ICurrentAccountRepository
             await _context.SaveChangesAsync();
         }
     }
+
+    public async Task AddTransactionAsync(CurrentAccountTransaction transaction)
+    {
+        await _context.CurrentAccountTransactions.AddAsync(transaction);
+        await _context.SaveChangesAsync();
+    }
+
+    public async Task<IEnumerable<CurrentAccountTransaction>> GetTransactionsByAccountIdAsync(Guid currentAccountId)
+    {
+        return await _context.CurrentAccountTransactions
+            .Where(t => t.CurrentAccountId == currentAccountId)
+            .OrderBy(t => t.TransactionDate)
+            .ToListAsync();
+    }
 }

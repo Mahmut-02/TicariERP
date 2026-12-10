@@ -24,6 +24,8 @@ public class ErpDbContext : IdentityDbContext<AppUser, IdentityRole, string>
     public DbSet<Warehouse> Warehouses { get; set; }
     public DbSet<StockMovement> StockMovements { get; set; }
 
+    public DbSet<CurrentAccountTransaction> CurrentAccountTransactions { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // ÖNEMLİ: Identity (Kullanıcı/Rol) tablolarının sorunsuz oluşması için base metodu mutlaka çağırmalıyız.
@@ -56,5 +58,23 @@ public class ErpDbContext : IdentityDbContext<AppUser, IdentityRole, string>
                   .HasForeignKey(sm => sm.WarehouseId)
                   .OnDelete(DeleteBehavior.Restrict);
         });
+
+        modelBuilder.Entity<CurrentAccountTransaction>(entity =>
+{
+    entity.HasKey(t => t.Id);
+    entity.Property(t => t.Debit).HasPrecision(18, 2);
+    entity.Property(t => t.Credit).HasPrecision(18, 2);
+    entity.Property(t => t.BalanceAfter).HasPrecision(18, 2);
+    entity.Property(t => t.TransactionType).IsRequired().HasMaxLength(30);
+    entity.Property(t => t.ReferenceNo).HasMaxLength(50);
+    entity.Property(t => t.Description).HasMaxLength(300);
+
+    entity.HasOne(t => t.CurrentAccount)
+          .WithMany()
+          .HasForeignKey(t => t.CurrentAccountId)
+          .OnDelete(DeleteBehavior.Cascade);
+});
     }
+
+
 }

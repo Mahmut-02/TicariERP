@@ -13,4 +13,5 @@ public interface ICurrentAccountService
     Task UpdateAsync(UpdateCurrentAccountDto dto);
     Task DeleteAsync(Guid id);
     Task RecordPaymentAsync(Guid id, CurrentAccountPaymentDto dto);
+    Task<IEnumerable<CurrentAccountTransaction>> GetTransactionsAsync(Guid currentAccountId);
 }
