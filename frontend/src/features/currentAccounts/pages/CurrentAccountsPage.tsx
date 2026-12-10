@@ -12,7 +12,26 @@ interface CurrentAccount {
   balance: number;
 }
 
+interface AccountTransaction {
+  id: string;
+  currentAccountId: string;
+  transactionDate: string;
+  transactionType: string;
+  debit: number;
+  credit: number;
+  balanceAfter: number;
+  referenceNo?: string;
+  description: string;
+}
+
 const API_BASE = 'http://localhost:5285/api';
+
+const TRANSACTION_BADGES: Record<string, { label: string; cls: string }> = {
+  Satis: { label: 'Satış', cls: 'bg-amber-100 text-amber-700' },
+  Borclandirma: { label: 'Borçlandırma', cls: 'bg-orange-100 text-orange-700' },
+  Tahsilat: { label: 'Tahsilat', cls: 'bg-emerald-100 text-emerald-700' },
+  Iptal: { label: 'Sipariş İptali', cls: 'bg-blue-100 text-blue-700' }
+};
 
 export default function CurrentAccountsPage() {
   const [accounts, setAccounts] = useState<CurrentAccount[]>([]);
@@ -24,7 +43,13 @@ export default function CurrentAccountsPage() {
   // Tahsilat / Borçlandırma Modal State
   const [paymentAccount, setPaymentAccount] = useState<CurrentAccount | null>(null);
   const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentDescription, setPaymentDescription] = useState('');
   const [transactionType, setTransactionType] = useState<'Tahsilat' | 'Borclandirma'>('Tahsilat');
+
+  // Cari Ekstre Modal State
+  const [statementAccount, setStatementAccount] = useState<CurrentAccount | null>(null);
+  const [transactions, setTransactions] = useState<AccountTransaction[]>([]);
+  const [loadingTransactions, setLoadingTransactions] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -95,7 +120,23 @@ export default function CurrentAccountsPage() {
     setSuccess(null);
     setPaymentAccount(acc);
     setPaymentAmount(acc.balance > 0 ? acc.balance.toString() : '');
+    setPaymentDescription('');
     setTransactionType('Tahsilat');
+  };
+
+  const openStatementModal = (acc: CurrentAccount) => {
+    setError(null);
+    setStatementAccount(acc);
+    setTransactions([]);
+    setLoadingTransactions(true);
+
+    axios.get<AccountTransaction[]>(`${API_BASE}/CurrentAccounts/${acc.id}/transactions`, getAuthHeaders())
+      .then(res => setTransactions(Array.isArray(res.data) ? res.data : []))
+      .catch(err => {
+        console.error('Ekstre alınamadı:', err);
+        setError('Cari hareket geçmişi yüklenemedi.');
+      })
+      .finally(() => setLoadingTransactions(false));
   };
 
   const handlePaymentSubmit = (e: React.FormEvent) => {
@@ -113,7 +154,11 @@ export default function CurrentAccountsPage() {
 
     axios.post(
       `${API_BASE}/CurrentAccounts/${paymentAccount.id}/payment`,
-      { amount, transactionType },
+      {
+        amount,
+        transactionType,
+        description: paymentDescription.trim() || undefined
+      },
       getAuthHeaders()
     )
       .then(res => {
@@ -123,6 +168,7 @@ export default function CurrentAccountsPage() {
         );
         setPaymentAccount(null);
         setPaymentAmount('');
+        setPaymentDescription('');
         fetchAccounts();
       })
       .catch(err => setError(err.response?.data?.message || err.message || 'İşlem başarısız.'));
@@ -136,6 +182,8 @@ export default function CurrentAccountsPage() {
   };
 
   const totalReceivable = accounts.reduce((sum, acc) => sum + (acc.balance > 0 ? acc.balance : 0), 0);
+  const statementTotalDebit = transactions.reduce((sum, t) => sum + t.debit, 0);
+  const statementTotalCredit = transactions.reduce((sum, t) => sum + t.credit, 0);
 
   const cardClasses =
     'bg-white p-6 rounded-2xl shadow-md shadow-slate-200/60 hover:shadow-2xl hover:shadow-slate-300/60 hover:-translate-y-2 transition-all duration-300 ease-out flex flex-col group';
@@ -280,12 +328,20 @@ export default function CurrentAccountsPage() {
               </div>
 
               <div className="space-y-2 border-t border-slate-100 pt-4 mt-auto">
-                <button
-                  onClick={() => openPaymentModal(acc)}
-                  className="w-full py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-sm font-bold rounded-lg transition-colors border border-emerald-100 cursor-pointer"
-                >
-                  💰 Tahsilat / Bakiye İşlemi
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => openStatementModal(acc)}
+                    className="flex-1 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-sm font-bold rounded-lg transition-colors border border-indigo-100 cursor-pointer"
+                  >
+                    📄 Ekstre Gör
+                  </button>
+                  <button
+                    onClick={() => openPaymentModal(acc)}
+                    className="flex-1 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-sm font-bold rounded-lg transition-colors border border-emerald-100 cursor-pointer"
+                  >
+                    💰 Tahsilat
+                  </button>
+                </div>
                 <div className="flex gap-2">
                   <button
                     onClick={() => handleEdit(acc)}
@@ -382,6 +438,19 @@ export default function CurrentAccountsPage() {
                 />
               </div>
 
+              <div>
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+                  Açıklama (Opsiyonel)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Örn: Nakit tahsilat, EFT/Havale..."
+                  value={paymentDescription}
+                  onChange={e => setPaymentDescription(e.target.value)}
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-700 text-sm font-medium"
+                />
+              </div>
+
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
@@ -398,6 +467,130 @@ export default function CurrentAccountsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* CARİ HESAP EKSTRESİ MODALI */}
+      {statementAccount && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden">
+            {/* Modal Üst Bilgi */}
+            <div className="flex items-start justify-between p-6 border-b border-slate-100">
+              <div>
+                <h3 className="text-xl font-bold text-slate-800">Cari Hesap Ekstresi</h3>
+                <p className="text-sm text-slate-500 font-medium mt-0.5">
+                  {statementAccount.name}
+                  {statementAccount.taxNumber ? ` • VKN/TCKN: ${statementAccount.taxNumber}` : ''}
+                </p>
+              </div>
+              <button
+                onClick={() => setStatementAccount(null)}
+                className="text-slate-400 hover:text-slate-600 font-bold text-lg cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Özet Şeridi */}
+            <div className="grid grid-cols-3 gap-4 px-6 py-4 bg-slate-50 border-b border-slate-100">
+              <div>
+                <div className="text-xs font-bold text-slate-400 uppercase">Toplam Borç</div>
+                <div className="text-lg font-bold text-amber-600">
+                  {statementTotalDebit.toLocaleString('tr-TR')} ₺
+                </div>
+              </div>
+              <div>
+                <div className="text-xs font-bold text-slate-400 uppercase">Toplam Tahsilat / Alacak</div>
+                <div className="text-lg font-bold text-emerald-600">
+                  {statementTotalCredit.toLocaleString('tr-TR')} ₺
+                </div>
+              </div>
+              <div>
+                <div className="text-xs font-bold text-slate-400 uppercase">Güncel Bakiye</div>
+                <div className="text-lg font-bold text-slate-800">
+                  {(statementAccount.balance ?? 0).toLocaleString('tr-TR')} ₺
+                </div>
+              </div>
+            </div>
+
+            {/* Hareket Tablosu */}
+            <div className="flex-1 overflow-y-auto p-6">
+              {loadingTransactions ? (
+                <div className="py-12 text-center text-slate-400 font-medium">Hareketler yükleniyor...</div>
+              ) : transactions.length === 0 ? (
+                <div className="py-12 text-center text-slate-400 font-medium">
+                  Bu cari hesap için henüz kayıtlı ekstre hareketi bulunmuyor.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-xs font-bold text-slate-400 uppercase tracking-wider">
+                        <th className="py-3 px-3">Tarih</th>
+                        <th className="py-3 px-3">İşlem</th>
+                        <th className="py-3 px-3">Açıklama / Ref</th>
+                        <th className="py-3 px-3 text-right">Borç (+)</th>
+                        <th className="py-3 px-3 text-right">Alacak (-)</th>
+                        <th className="py-3 px-3 text-right">Bakiye</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {transactions.map(t => {
+                        const badge = TRANSACTION_BADGES[t.transactionType] || {
+                          label: t.transactionType,
+                          cls: 'bg-slate-100 text-slate-600'
+                        };
+
+                        return (
+                          <tr key={t.id} className="hover:bg-slate-50/80 transition-colors">
+                            <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
+                              {new Date(t.transactionDate).toLocaleString('tr-TR', {
+                                day: '2-digit',
+                                month: '2-digit',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit'
+                              })}
+                            </td>
+                            <td className="py-3 px-3">
+                              <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${badge.cls}`}>
+                                {badge.label}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-slate-700 font-medium">
+                              <div>{t.description}</div>
+                              {t.referenceNo && (
+                                <div className="text-xs text-slate-400 font-mono">{t.referenceNo}</div>
+                              )}
+                            </td>
+                            <td className="py-3 px-3 text-right font-bold text-amber-600 whitespace-nowrap">
+                              {t.debit > 0 ? `${t.debit.toLocaleString('tr-TR')} ₺` : '-'}
+                            </td>
+                            <td className="py-3 px-3 text-right font-bold text-emerald-600 whitespace-nowrap">
+                              {t.credit > 0 ? `${t.credit.toLocaleString('tr-TR')} ₺` : '-'}
+                            </td>
+                            <td className="py-3 px-3 text-right font-bold text-slate-800 whitespace-nowrap">
+                              {t.balanceAfter.toLocaleString('tr-TR')} ₺
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Alt Bilgi */}
+            <div className="flex justify-end gap-2 px-6 py-4 border-t border-slate-100 bg-slate-50/60">
+              <button
+                onClick={() => setStatementAccount(null)}
+                className="px-5 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-bold rounded-xl transition-colors cursor-pointer"
+              >
+                Kapat
+              </button>
+            </div>
           </div>
         </div>
       )}
