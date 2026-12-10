@@ -182,6 +182,20 @@ export default function CurrentAccountsPage() {
   };
 
   const totalReceivable = accounts.reduce((sum, acc) => sum + (acc.balance > 0 ? acc.balance : 0), 0);
+  const formatBalanceTag = (amount: number) => {
+  const formatted = `${Math.abs(amount).toLocaleString('tr-TR')} ₺`;
+  if (amount > 0) return `${formatted} (B)`;
+  if (amount < 0) return `${formatted} (A)`;
+  return formatted;
+};
+
+const rawOpeningBalance = statementAccount
+  ? transactions.length > 0
+    ? transactions[0].balanceAfter - transactions[0].debit + transactions[0].credit
+    : (statementAccount.balance ?? 0)
+  : 0;
+
+const openingBalance = Math.abs(rawOpeningBalance) < 0.01 ? 0 : rawOpeningBalance;
   const statementTotalDebit = transactions.reduce((sum, t) => sum + t.debit, 0);
   const statementTotalCredit = transactions.reduce((sum, t) => sum + t.credit, 0);
 
@@ -315,7 +329,9 @@ export default function CurrentAccountsPage() {
                     <span>{balanceBadge.label}</span>
                   </div>
                   <div className="text-2xl font-bold">
-                    {balance.toLocaleString('tr-TR')} ₺
+                    <div className="text-2xl font-bold">
+  {Math.abs(balance).toLocaleString('tr-TR')} ₺
+</div>
                   </div>
                 </div>
 
@@ -386,8 +402,9 @@ export default function CurrentAccountsPage() {
             </div>
 
             <div className="bg-slate-50 p-3 rounded-xl text-sm flex justify-between items-center">
-              <span className="text-slate-500 font-medium">Mevcut Bakiye:</span>
-              <span className="font-bold text-slate-800">
+<span className="font-bold text-slate-800">
+  {formatBalanceTag(paymentAccount.balance ?? 0)}
+</span>              <span className="font-bold text-slate-800">
                 {(paymentAccount.balance ?? 0).toLocaleString('tr-TR')} ₺
               </span>
             </div>
@@ -493,94 +510,123 @@ export default function CurrentAccountsPage() {
             </div>
 
             {/* Özet Şeridi */}
-            <div className="grid grid-cols-3 gap-4 px-6 py-4 bg-slate-50 border-b border-slate-100">
-              <div>
-                <div className="text-xs font-bold text-slate-400 uppercase">Toplam Borç</div>
-                <div className="text-lg font-bold text-amber-600">
-                  {statementTotalDebit.toLocaleString('tr-TR')} ₺
-                </div>
-              </div>
-              <div>
-                <div className="text-xs font-bold text-slate-400 uppercase">Toplam Tahsilat / Alacak</div>
-                <div className="text-lg font-bold text-emerald-600">
-                  {statementTotalCredit.toLocaleString('tr-TR')} ₺
-                </div>
-              </div>
-              <div>
-                <div className="text-xs font-bold text-slate-400 uppercase">Güncel Bakiye</div>
-                <div className="text-lg font-bold text-slate-800">
-                  {(statementAccount.balance ?? 0).toLocaleString('tr-TR')} ₺
-                </div>
-              </div>
-            </div>
+<div className="grid grid-cols-2 sm:grid-cols-4 gap-4 px-6 py-4 bg-slate-50 border-b border-slate-100">
+  <div>
+    <div className="text-xs font-bold text-slate-400 uppercase">Devir Bakiye</div>
+    <div className="text-lg font-bold text-slate-600">
+      {formatBalanceTag(openingBalance)}
+    </div>
+  </div>
+  <div>
+    <div className="text-xs font-bold text-slate-400 uppercase">Dönem Borç</div>
+    <div className="text-lg font-bold text-amber-600">
+      {statementTotalDebit.toLocaleString('tr-TR')} ₺
+    </div>
+  </div>
+  <div>
+    <div className="text-xs font-bold text-slate-400 uppercase">Dönem Alacak</div>
+    <div className="text-lg font-bold text-emerald-600">
+      {statementTotalCredit.toLocaleString('tr-TR')} ₺
+    </div>
+  </div>
+  <div>
+    <div className="text-xs font-bold text-slate-400 uppercase">Güncel Bakiye</div>
+    <div className="text-lg font-bold text-slate-800">
+      {formatBalanceTag(statementAccount.balance ?? 0)}
+    </div>
+  </div>
+</div>
 
-            {/* Hareket Tablosu */}
-            <div className="flex-1 overflow-y-auto p-6">
-              {loadingTransactions ? (
-                <div className="py-12 text-center text-slate-400 font-medium">Hareketler yükleniyor...</div>
-              ) : transactions.length === 0 ? (
-                <div className="py-12 text-center text-slate-400 font-medium">
-                  Bu cari hesap için henüz kayıtlı ekstre hareketi bulunmuyor.
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-xs font-bold text-slate-400 uppercase tracking-wider">
-                        <th className="py-3 px-3">Tarih</th>
-                        <th className="py-3 px-3">İşlem</th>
-                        <th className="py-3 px-3">Açıklama / Ref</th>
-                        <th className="py-3 px-3 text-right">Borç (+)</th>
-                        <th className="py-3 px-3 text-right">Alacak (-)</th>
-                        <th className="py-3 px-3 text-right">Bakiye</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {transactions.map(t => {
-                        const badge = TRANSACTION_BADGES[t.transactionType] || {
-                          label: t.transactionType,
-                          cls: 'bg-slate-100 text-slate-600'
-                        };
+{/* Hareket Tablosu */}
+<div className="flex-1 overflow-y-auto p-6">
+  {loadingTransactions ? (
+    <div className="py-12 text-center text-slate-400 font-medium">Hareketler yükleniyor...</div>
+  ) : transactions.length === 0 && openingBalance === 0 ? (
+    <div className="py-12 text-center text-slate-400 font-medium">
+      Bu cari hesap için henüz kayıtlı ekstre hareketi bulunmuyor.
+    </div>
+  ) : (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left border-collapse text-sm">
+        <thead>
+          <tr className="border-b border-slate-200 text-xs font-bold text-slate-400 uppercase tracking-wider">
+            <th className="py-3 px-3">Tarih</th>
+            <th className="py-3 px-3">İşlem</th>
+            <th className="py-3 px-3">Açıklama / Ref</th>
+            <th className="py-3 px-3 text-right">Borç (+)</th>
+            <th className="py-3 px-3 text-right">Alacak (-)</th>
+            <th className="py-3 px-3 text-right">Bakiye</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {openingBalance !== 0 && (
+            <tr className="bg-slate-50/70">
+              <td className="py-3 px-3 text-slate-400 whitespace-nowrap">-</td>
+              <td className="py-3 px-3">
+                <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-700">
+                  Devir
+                </span>
+              </td>
+              <td className="py-3 px-3 text-slate-600 font-medium">
+                Önceki dönem / Devir bakiyesi
+              </td>
+              <td className="py-3 px-3 text-right font-bold text-amber-600 whitespace-nowrap">
+                {openingBalance > 0 ? `${openingBalance.toLocaleString('tr-TR')} ₺` : '-'}
+              </td>
+              <td className="py-3 px-3 text-right font-bold text-emerald-600 whitespace-nowrap">
+                {openingBalance < 0 ? `${Math.abs(openingBalance).toLocaleString('tr-TR')} ₺` : '-'}
+              </td>
+              <td className="py-3 px-3 text-right font-bold text-slate-800 whitespace-nowrap">
+                {formatBalanceTag(openingBalance)}
+              </td>
+            </tr>
+          )}
 
-                        return (
-                          <tr key={t.id} className="hover:bg-slate-50/80 transition-colors">
-                            <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
-                              {new Date(t.transactionDate).toLocaleString('tr-TR', {
-                                day: '2-digit',
-                                month: '2-digit',
-                                year: 'numeric',
-                                hour: '2-digit',
-                                minute: '2-digit'
-                              })}
-                            </td>
-                            <td className="py-3 px-3">
-                              <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${badge.cls}`}>
-                                {badge.label}
-                              </span>
-                            </td>
-                            <td className="py-3 px-3 text-slate-700 font-medium">
-                              <div>{t.description}</div>
-                              {t.referenceNo && (
-                                <div className="text-xs text-slate-400 font-mono">{t.referenceNo}</div>
-                              )}
-                            </td>
-                            <td className="py-3 px-3 text-right font-bold text-amber-600 whitespace-nowrap">
-                              {t.debit > 0 ? `${t.debit.toLocaleString('tr-TR')} ₺` : '-'}
-                            </td>
-                            <td className="py-3 px-3 text-right font-bold text-emerald-600 whitespace-nowrap">
-                              {t.credit > 0 ? `${t.credit.toLocaleString('tr-TR')} ₺` : '-'}
-                            </td>
-                            <td className="py-3 px-3 text-right font-bold text-slate-800 whitespace-nowrap">
-                              {t.balanceAfter.toLocaleString('tr-TR')} ₺
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+          {transactions.map(t => {
+            const badge = TRANSACTION_BADGES[t.transactionType] || {
+              label: t.transactionType,
+              cls: 'bg-slate-100 text-slate-600'
+            };
+
+            return (
+              <tr key={t.id} className="hover:bg-slate-50/80 transition-colors">
+                <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
+                  {new Date(t.transactionDate).toLocaleString('tr-TR', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })}
+                </td>
+                <td className="py-3 px-3">
+                  <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${badge.cls}`}>
+                    {badge.label}
+                  </span>
+                </td>
+                <td className="py-3 px-3 text-slate-700 font-medium">
+                  <div>{t.description}</div>
+                  {t.referenceNo && (
+                    <div className="text-xs text-slate-400 font-mono">{t.referenceNo}</div>
+                  )}
+                </td>
+                <td className="py-3 px-3 text-right font-bold text-amber-600 whitespace-nowrap">
+                  {t.debit > 0 ? `${t.debit.toLocaleString('tr-TR')} ₺` : '-'}
+                </td>
+                <td className="py-3 px-3 text-right font-bold text-emerald-600 whitespace-nowrap">
+                  {t.credit > 0 ? `${t.credit.toLocaleString('tr-TR')} ₺` : '-'}
+                </td>
+                <td className="py-3 px-3 text-right font-bold text-slate-800 whitespace-nowrap">
+                  {formatBalanceTag(t.balanceAfter)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  )}
+</div>
 
             {/* Modal Alt Bilgi */}
             <div className="flex justify-end gap-2 px-6 py-4 border-t border-slate-100 bg-slate-50/60">
