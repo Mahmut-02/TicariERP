@@ -11,15 +11,18 @@ public class OrderService : IOrderService
     private readonly IOrderRepository _orderRepository;
     private readonly IProductRepository _productRepository;
     private readonly IStockMovementService _stockMovementService;
+    private readonly ICurrentAccountRepository _currentAccountRepository;
 
     public OrderService(
         IOrderRepository orderRepository,
         IProductRepository productRepository,
-        IStockMovementService stockMovementService)
+        IStockMovementService stockMovementService,
+        ICurrentAccountRepository currentAccountRepository)
     {
         _orderRepository = orderRepository;
         _productRepository = productRepository;
         _stockMovementService = stockMovementService;
+        _currentAccountRepository = currentAccountRepository;
     }
 
     public async Task<IEnumerable<Order>> GetAllAsync()
@@ -47,7 +50,7 @@ public class OrderService : IOrderService
 
         decimal calculatedTotal = 0;
 
-        // 1. Ön Doğrulama: Hiçbir kayıt atmadan önce tüm ürünlerin depo stoklarını kontrol et
+        // 1. Ön Doğrulama: Tüm ürünlerin depo stoklarını kontrol et
         foreach (var detailDto in dto.Details)
         {
             var product = await _productRepository.GetByIdAsync(detailDto.ProductId)
@@ -92,6 +95,14 @@ public class OrderService : IOrderService
                 Description = $"Sipariş sevkiyatı ({order.OrderNumber})"
             });
         }
+
+        // 4. Müşterinin cari bakiyesini sipariş tutarı kadar borçlandır
+        var account = await _currentAccountRepository.GetByIdAsync(dto.CurrentAccountId);
+        if (account != null)
+        {
+            account.Balance += order.TotalAmount;
+            await _currentAccountRepository.UpdateAsync(account);
+        }
     }
 
     public async Task DeleteAsync(Guid id)
@@ -105,7 +116,14 @@ public class OrderService : IOrderService
             await _stockMovementService.ReverseOrderMovementsAsync(order.OrderNumber);
         }
 
+        // İptal edilen siparişin tutarını müşterinin cari bakiyesinden düş
+        var account = await _currentAccountRepository.GetByIdAsync(order.CurrentAccountId);
+        if (account != null)
+        {
+            account.Balance -= order.TotalAmount;
+            await _currentAccountRepository.UpdateAsync(account);
+        }
+
         await _orderRepository.DeleteAsync(order);
     }
-
 }

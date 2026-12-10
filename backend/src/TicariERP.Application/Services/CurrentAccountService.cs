@@ -67,4 +67,19 @@ public class CurrentAccountService : ICurrentAccountService
     {
         await _repository.DeleteAsync(id);
     }
+    public async Task RecordPaymentAsync(Guid id, CurrentAccountPaymentDto dto)
+    {
+        if (dto.Amount <= 0)
+            throw new InvalidOperationException("İşlem tutarı 0'dan büyük olmalıdır.");
+
+        var account = await _repository.GetByIdAsync(id)
+            ?? throw new InvalidOperationException("Cari hesap bulunamadı.");
+
+        if (dto.TransactionType == "Borclandirma")
+            account.Balance += dto.Amount;
+        else
+            account.Balance -= dto.Amount;
+
+        await _repository.UpdateAsync(account);
+    }
 }

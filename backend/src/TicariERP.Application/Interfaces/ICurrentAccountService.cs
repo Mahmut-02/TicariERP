@@ -12,4 +12,5 @@ public interface ICurrentAccountService
     Task AddAsync(CreateCurrentAccountDto dto);
     Task UpdateAsync(UpdateCurrentAccountDto dto);
     Task DeleteAsync(Guid id);
+    Task RecordPaymentAsync(Guid id, CurrentAccountPaymentDto dto);
 }

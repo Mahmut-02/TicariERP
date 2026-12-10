@@ -69,4 +69,18 @@ public class CurrentAccountsController : ControllerBase
             return BadRequest(new { Message = "Bu müşteriye ait kesilmiş faturalar var! Silmek için önce faturaları iptal etmelisiniz." });
         }
     }
+
+    [HttpPost("{id}/payment")]
+    public async Task<IActionResult> RecordPayment(Guid id, [FromBody] CurrentAccountPaymentDto dto)
+    {
+        try
+        {
+            await _currentAccountService.RecordPaymentAsync(id, dto);
+            return Ok(new { message = "Cari bakiye başarıyla güncellendi." });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
 }

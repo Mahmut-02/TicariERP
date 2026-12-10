@@ -163,6 +163,9 @@ namespace TicariERP.Infrastructure.Persistence.Migrations
                     b.Property<string>("Address")
                         .HasColumnType("text");
 
+                    b.Property<decimal>("Balance")
+                        .HasColumnType("numeric");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(50)

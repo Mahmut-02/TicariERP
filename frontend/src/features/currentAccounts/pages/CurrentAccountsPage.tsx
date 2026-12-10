@@ -1,17 +1,42 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
 
+interface CurrentAccount {
+  id: string;
+  code?: string;
+  name: string;
+  type?: string;
+  taxOffice?: string;
+  taxNumber?: string;
+  address?: string;
+  balance: number;
+}
+
+const API_BASE = 'http://localhost:5285/api';
+
 export default function CurrentAccountsPage() {
-  const [accounts, setAccounts] = useState<any[]>([]);
+  const [accounts, setAccounts] = useState<CurrentAccount[]>([]);
   const [name, setName] = useState('');
   const [taxNumber, setTaxNumber] = useState('');
   const [address, setAddress] = useState('');
-  const [editId, setEditId] = useState<number | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+
+  // Tahsilat / Borçlandırma Modal State
+  const [paymentAccount, setPaymentAccount] = useState<CurrentAccount | null>(null);
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [transactionType, setTransactionType] = useState<'Tahsilat' | 'Borclandirma'>('Tahsilat');
+
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const getAuthHeaders = () => ({
+    headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+  });
 
   const fetchAccounts = () => {
-    axios.get('http://localhost:5285/api/CurrentAccounts')
+    axios.get<CurrentAccount[]>(`${API_BASE}/CurrentAccounts`, getAuthHeaders())
       .then(res => setAccounts(res.data))
-      .catch(err => console.log(err));
+      .catch(err => console.error('Cari hesaplar alınamadı:', err));
   };
 
   useEffect(() => {
@@ -20,40 +45,87 @@ export default function CurrentAccountsPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
+    setSuccess(null);
+
     const payload = { name, taxNumber, address };
 
     if (editId) {
-      axios.put(`http://localhost:5285/api/CurrentAccounts/${editId}`, payload)
+      axios.put(`${API_BASE}/CurrentAccounts/${editId}`, payload, getAuthHeaders())
         .then(() => {
+          setSuccess('Cari hesap güncellendi.');
           fetchAccounts();
           resetForm();
         })
-        // YENİ: Güncelleme hatasını ekrana yansıtma eklendi
-        .catch(err => alert("Güncelleme başarısız: " + (err.response?.data?.message || err.message))); 
+        .catch(err => setError(err.response?.data?.message || err.message || 'Güncelleme başarısız.'));
     } else {
-      axios.post('http://localhost:5285/api/CurrentAccounts', payload)
+      axios.post(`${API_BASE}/CurrentAccounts`, payload, getAuthHeaders())
         .then(() => {
+          setSuccess('Yeni cari hesap eklendi.');
           fetchAccounts();
           resetForm();
         })
-        // YENİ: Ekleme hatasını ekrana yansıtma eklendi
-        .catch(err => alert("Kayıt başarısız: " + (err.response?.data?.message || err.message)));
+        .catch(err => setError(err.response?.data?.message || err.message || 'Kayıt başarısız.'));
     }
   };
 
-  const handleEdit = (acc: any) => {
+  const handleEdit = (acc: CurrentAccount) => {
     setEditId(acc.id);
     setName(acc.name);
-    setTaxNumber(acc.taxNumber);
+    setTaxNumber(acc.taxNumber || '');
     setAddress(acc.address || '');
   };
 
-  const handleDelete = (id: number) => {
-    if(window.confirm("Bu cari hesabı silmek istediğinize emin misiniz? (Bağlı siparişler varsa hata verebilir)")) {
-      axios.delete(`http://localhost:5285/api/CurrentAccounts/${id}`)
-        .then(() => fetchAccounts())
-        .catch(err => alert("Silme başarısız: " + (err.response?.data?.message || err.message)));
+  const handleDelete = (id: string) => {
+    if (window.confirm('Bu cari hesabı silmek istediğinize emin misiniz? (Bağlı siparişler varsa hata verebilir)')) {
+      setError(null);
+      setSuccess(null);
+
+      axios.delete(`${API_BASE}/CurrentAccounts/${id}`, getAuthHeaders())
+        .then(() => {
+          setSuccess('Cari hesap silindi.');
+          fetchAccounts();
+        })
+        .catch(err => setError(err.response?.data?.message || err.message || 'Silme başarısız.'));
     }
+  };
+
+  const openPaymentModal = (acc: CurrentAccount) => {
+    setError(null);
+    setSuccess(null);
+    setPaymentAccount(acc);
+    setPaymentAmount(acc.balance > 0 ? acc.balance.toString() : '');
+    setTransactionType('Tahsilat');
+  };
+
+  const handlePaymentSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paymentAccount) return;
+
+    setError(null);
+    setSuccess(null);
+
+    const amount = Number(paymentAmount);
+    if (amount <= 0) {
+      setError('Tutar 0’dan büyük olmalıdır.');
+      return;
+    }
+
+    axios.post(
+      `${API_BASE}/CurrentAccounts/${paymentAccount.id}/payment`,
+      { amount, transactionType },
+      getAuthHeaders()
+    )
+      .then(res => {
+        setSuccess(
+          res.data?.message ||
+          `${paymentAccount.name} için ${amount.toLocaleString('tr-TR')} ₺ ${transactionType === 'Tahsilat' ? 'tahsilat' : 'borçlandırma'} işlendi.`
+        );
+        setPaymentAccount(null);
+        setPaymentAmount('');
+        fetchAccounts();
+      })
+      .catch(err => setError(err.response?.data?.message || err.message || 'İşlem başarısız.'));
   };
 
   const resetForm = () => {
@@ -63,49 +135,93 @@ export default function CurrentAccountsPage() {
     setEditId(null);
   };
 
-  // Ortak Hover ve Gölge Efektimiz
-  const cardClasses = "bg-white p-6 rounded-2xl shadow-md shadow-slate-200/60 hover:shadow-2xl hover:shadow-slate-300/60 hover:-translate-y-2 transition-all duration-300 ease-out flex flex-col group";
+  const totalReceivable = accounts.reduce((sum, acc) => sum + (acc.balance > 0 ? acc.balance : 0), 0);
+
+  const cardClasses =
+    'bg-white p-6 rounded-2xl shadow-md shadow-slate-200/60 hover:shadow-2xl hover:shadow-slate-300/60 hover:-translate-y-2 transition-all duration-300 ease-out flex flex-col group';
 
   return (
     <div className="space-y-8 animate-fade-in">
-      
-      {/* BAŞLIK */}
-      <div className="flex items-center justify-between">
+      {/* BAŞLIK VE TOPLAM ALACAK */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <h2 className="text-2xl font-bold text-slate-800 tracking-tight">Cari Hesaplar (Müşteriler)</h2>
+        <div className="bg-white px-5 py-2.5 rounded-xl shadow-sm border border-slate-100 flex items-center gap-3">
+          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Toplam Açık Alacak</span>
+          <span className="text-lg font-bold text-amber-600">{totalReceivable.toLocaleString('tr-TR')} ₺</span>
+        </div>
       </div>
+
+      {error && (
+        <div className="p-4 bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium rounded-xl">
+          {error}
+        </div>
+      )}
+
+      {success && (
+        <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-medium rounded-xl">
+          {success}
+        </div>
+      )}
 
       {/* FORM BÖLÜMÜ */}
       <div className="bg-white p-6 rounded-2xl shadow-md shadow-slate-200/60 hover:shadow-lg transition-all duration-300">
-        <h3 className="text-lg font-bold text-slate-700 mb-4">{editId ? "✏️ Cari Hesabı Güncelle" : "✨ Yeni Cari Hesap Ekle"}</h3>
-        
+        <h3 className="text-lg font-bold text-slate-700 mb-4">
+          {editId ? '✏️ Cari Hesabı Güncelle' : '✨ Yeni Cari Hesap Ekle'}
+        </h3>
+
         <form onSubmit={handleSubmit} className="flex flex-col md:flex-row gap-4 items-start md:items-end">
           <div className="flex-1 w-full">
-            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Firma / Kişi Adı</label>
-            <input required type="text" value={name} onChange={e => setName(e.target.value)}
-              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all text-slate-700 font-medium" />
-          </div>
-          
-          <div className="flex-1 w-full">
-            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">VKN / TCKN</label>
-            <input required type="text" value={taxNumber} onChange={e => setTaxNumber(e.target.value)}
-              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all text-slate-700 font-medium" />
+            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+              Firma / Kişi Adı
+            </label>
+            <input
+              required
+              type="text"
+              value={name}
+              onChange={e => setName(e.target.value)}
+              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all text-slate-700 font-medium"
+            />
           </div>
 
           <div className="flex-1 w-full">
-            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Açık Adres (Opsiyonel)</label>
-            <input type="text" value={address} onChange={e => setAddress(e.target.value)}
-              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all text-slate-700 font-medium" />
+            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+              VKN / TCKN
+            </label>
+            <input
+              required
+              type="text"
+              value={taxNumber}
+              onChange={e => setTaxNumber(e.target.value)}
+              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all text-slate-700 font-medium"
+            />
           </div>
-          
+
+          <div className="flex-1 w-full">
+            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+              Açık Adres (Opsiyonel)
+            </label>
+            <input
+              type="text"
+              value={address}
+              onChange={e => setAddress(e.target.value)}
+              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all text-slate-700 font-medium"
+            />
+          </div>
+
           <div className="w-full md:w-auto flex gap-2">
-            <button type="submit"
-              className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-md shadow-blue-500/30 hover:shadow-lg hover:shadow-blue-500/50 hover:-translate-y-0.5 transition-all duration-300 w-full md:w-auto">
-              {editId ? "Güncelle" : "Kaydet"}
+            <button
+              type="submit"
+              className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-md shadow-blue-500/30 hover:shadow-lg hover:shadow-blue-500/50 hover:-translate-y-0.5 transition-all duration-300 w-full md:w-auto cursor-pointer"
+            >
+              {editId ? 'Güncelle' : 'Kaydet'}
             </button>
-            
+
             {editId && (
-              <button type="button" onClick={resetForm}
-                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold rounded-xl transition-all duration-300">
+              <button
+                type="button"
+                onClick={resetForm}
+                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold rounded-xl transition-all duration-300 cursor-pointer"
+              >
                 İptal
               </button>
             )}
@@ -115,39 +231,80 @@ export default function CurrentAccountsPage() {
 
       {/* MÜŞTERİ KARTLARI LİSTESİ */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {accounts.map(acc => (
-          <div key={acc.id} className={cardClasses}>
-            
-            <div className="flex-1">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="w-12 h-12 rounded-full bg-indigo-50 flex items-center justify-center text-indigo-600 font-bold text-lg">
-                  {acc.name.substring(0, 2).toUpperCase()}
+        {accounts.map(acc => {
+          const balance = acc.balance ?? 0;
+          const balanceBadge =
+            balance > 0
+              ? { label: 'Borçlu (Alacağımız)', cls: 'bg-amber-50 border-amber-200 text-amber-700' }
+              : balance < 0
+                ? { label: 'Alacaklı', cls: 'bg-blue-50 border-blue-200 text-blue-700' }
+                : { label: 'Hesap Kapalı', cls: 'bg-emerald-50 border-emerald-200 text-emerald-700' };
+
+          return (
+            <div key={acc.id} className={cardClasses}>
+              <div className="flex-1">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-12 h-12 rounded-full bg-indigo-50 flex items-center justify-center text-indigo-600 font-bold text-lg shrink-0">
+                    {acc.name.substring(0, 2).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <h4
+                      className="text-lg font-bold text-slate-800 group-hover:text-blue-600 transition-colors line-clamp-1"
+                      title={acc.name}
+                    >
+                      {acc.name}
+                    </h4>
+                    <div className="text-xs font-bold text-slate-400">
+                      VKN/TCKN: <span className="text-slate-600">{acc.taxNumber || '-'}</span>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <h4 className="text-lg font-bold text-slate-800 group-hover:text-blue-600 transition-colors line-clamp-1" title={acc.name}>{acc.name}</h4>
-                  <div className="text-xs font-bold text-slate-400">VKN/TCKN: <span className="text-slate-600">{acc.taxNumber}</span></div>
+
+                {/* BAKİYE KUTUSU */}
+                <div className={`mb-4 p-3.5 rounded-xl border ${balanceBadge.cls}`}>
+                  <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider opacity-80 mb-1">
+                    <span>Güncel Bakiye</span>
+                    <span>{balanceBadge.label}</span>
+                  </div>
+                  <div className="text-2xl font-bold">
+                    {balance.toLocaleString('tr-TR')} ₺
+                  </div>
+                </div>
+
+                <div
+                  className="text-sm text-slate-500 mb-5 bg-slate-50 p-3 rounded-lg border border-slate-100 line-clamp-2"
+                  title={acc.address || 'Adres bilgisi yok'}
+                >
+                  📍 {acc.address || 'Adres girilmemiş.'}
                 </div>
               </div>
-              
-              <div className="text-sm text-slate-500 mb-6 bg-slate-50 p-3 rounded-lg border border-slate-100 line-clamp-2" title={acc.address || 'Adres bilgisi yok'}>
-                📍 {acc.address || 'Adres girilmemiş.'}
+
+              <div className="space-y-2 border-t border-slate-100 pt-4 mt-auto">
+                <button
+                  onClick={() => openPaymentModal(acc)}
+                  className="w-full py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-sm font-bold rounded-lg transition-colors border border-emerald-100 cursor-pointer"
+                >
+                  💰 Tahsilat / Bakiye İşlemi
+                </button>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => handleEdit(acc)}
+                    className="flex-1 py-2 bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-600 text-sm font-bold rounded-lg transition-colors cursor-pointer"
+                  >
+                    Düzenle
+                  </button>
+                  <button
+                    onClick={() => handleDelete(acc.id)}
+                    className="flex-1 py-2 bg-slate-50 hover:bg-rose-50 text-slate-600 hover:text-rose-600 text-sm font-bold rounded-lg transition-colors cursor-pointer"
+                  >
+                    Sil
+                  </button>
+                </div>
               </div>
             </div>
-            
-            <div className="flex gap-2 border-t border-slate-100 pt-4 mt-auto">
-              <button onClick={() => handleEdit(acc)}
-                className="flex-1 py-2 bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-600 text-sm font-bold rounded-lg transition-colors">
-                Düzenle
-              </button>
-              <button onClick={() => handleDelete(acc.id)}
-                className="flex-1 py-2 bg-slate-50 hover:bg-rose-50 text-slate-600 hover:text-rose-600 text-sm font-bold rounded-lg transition-colors">
-                Sil
-              </button>
-            </div>
-            
-          </div>
-        ))}
-        
+          );
+        })}
+
         {accounts.length === 0 && (
           <div className="col-span-full py-10 text-center text-slate-400 font-medium">
             Henüz hiç cari hesap eklenmemiş.
@@ -155,6 +312,95 @@ export default function CurrentAccountsPage() {
         )}
       </div>
 
+      {/* TAHSİLAT / BORÇLANDIRMA MODALI */}
+      {paymentAccount && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-5">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-lg font-bold text-slate-800">Cari Bakiye İşlemi</h3>
+                <p className="text-sm text-slate-500 font-medium">{paymentAccount.name}</p>
+              </div>
+              <button
+                onClick={() => setPaymentAccount(null)}
+                className="text-slate-400 hover:text-slate-600 font-bold text-lg cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="bg-slate-50 p-3 rounded-xl text-sm flex justify-between items-center">
+              <span className="text-slate-500 font-medium">Mevcut Bakiye:</span>
+              <span className="font-bold text-slate-800">
+                {(paymentAccount.balance ?? 0).toLocaleString('tr-TR')} ₺
+              </span>
+            </div>
+
+            <form onSubmit={handlePaymentSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+                  İşlem Türü
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTransactionType('Tahsilat')}
+                    className={`py-2.5 rounded-xl text-sm font-bold border transition-all cursor-pointer ${
+                      transactionType === 'Tahsilat'
+                        ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Tahsilat Al (-)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTransactionType('Borclandirma')}
+                    className={`py-2.5 rounded-xl text-sm font-bold border transition-all cursor-pointer ${
+                      transactionType === 'Borclandirma'
+                        ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Borçlandır (+)
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+                  Tutar (₺)
+                </label>
+                <input
+                  required
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={paymentAmount}
+                  onChange={e => setPaymentAmount(e.target.value)}
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-700 font-bold text-lg"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPaymentAccount(null)}
+                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold rounded-xl transition-colors cursor-pointer"
+                >
+                  Vazgeç
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-md shadow-blue-500/30 transition-colors cursor-pointer"
+                >
+                  İşlemi Kaydet
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
