@@ -1,5 +1,16 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+
+const trToAscii = (text: string) =>
+  text
+    .replace(/ğ/g, 'g').replace(/Ğ/g, 'G')
+    .replace(/ü/g, 'u').replace(/Ü/g, 'U')
+    .replace(/ş/g, 's').replace(/Ş/g, 'S')
+    .replace(/ı/g, 'i').replace(/İ/g, 'I')
+    .replace(/ö/g, 'o').replace(/Ö/g, 'O')
+    .replace(/ç/g, 'c').replace(/Ç/g, 'C');
 
 interface CurrentAccount {
   id: string;
@@ -196,6 +207,95 @@ const rawOpeningBalance = statementAccount
   : 0;
 
 const openingBalance = Math.abs(rawOpeningBalance) < 0.01 ? 0 : rawOpeningBalance;
+const generateStatementPdf = () => {
+  if (!statementAccount) return;
+
+  const doc = new jsPDF();
+  const today = new Date().toLocaleDateString('tr-TR');
+  const safeName = trToAscii(statementAccount.name);
+
+  doc.setFontSize(18);
+  doc.setTextColor(15, 23, 42);
+  doc.text('TICARI ERP', 14, 20);
+
+  doc.setFontSize(14);
+  doc.setTextColor(79, 70, 229);
+  doc.text('CARI HESAP EKSTRESI', 14, 32);
+
+  doc.setFontSize(10);
+  doc.setTextColor(51, 65, 85);
+  doc.text(`Cari Unvan: ${safeName}`, 14, 42);
+  doc.text(`VKN / TCKN: ${statementAccount.taxNumber || '-'}`, 14, 48);
+  doc.text(`Ekstre Tarihi: ${today}`, 14, 54);
+
+  const rows: string[][] = [];
+
+  if (openingBalance !== 0) {
+    rows.push([
+      '-',
+      'Devir',
+      'Onceki donem / Devir bakiyesi',
+      openingBalance > 0 ? `${openingBalance.toLocaleString('tr-TR')} TL` : '-',
+      openingBalance < 0 ? `${Math.abs(openingBalance).toLocaleString('tr-TR')} TL` : '-',
+      formatBalanceTag(openingBalance).replace('₺', 'TL')
+    ]);
+  }
+
+  transactions.forEach(t => {
+    const label = TRANSACTION_BADGES[t.transactionType]?.label || t.transactionType;
+    const desc = t.referenceNo ? `${t.description} (${t.referenceNo})` : t.description;
+    const dateStr = new Date(t.transactionDate).toLocaleString('tr-TR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+
+    rows.push([
+      dateStr,
+      trToAscii(label),
+      trToAscii(desc),
+      t.debit > 0 ? `${t.debit.toLocaleString('tr-TR')} TL` : '-',
+      t.credit > 0 ? `${t.credit.toLocaleString('tr-TR')} TL` : '-',
+      formatBalanceTag(t.balanceAfter).replace('₺', 'TL')
+    ]);
+  });
+
+  autoTable(doc, {
+    startY: 62,
+    head: [['Tarih', 'Islem', 'Aciklama', 'Borc (+)', 'Alacak (-)', 'Bakiye']],
+    body: rows.length > 0 ? rows : [['-', '-', 'Kayitli hareket bulunmuyor', '-', '-', '0 TL']],
+    theme: 'grid',
+    styles: { fontSize: 8.5 },
+    headStyles: { fillColor: [79, 70, 229] },
+    columnStyles: {
+      3: { halign: 'right' },
+      4: { halign: 'right' },
+      5: { halign: 'right', fontStyle: 'bold' }
+    }
+  });
+
+  const finalY = (doc as any).lastAutoTable.finalY || 70;
+  doc.setFontSize(10);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(51, 65, 85);
+  doc.text(`Devir Bakiye: ${formatBalanceTag(openingBalance).replace('₺', 'TL')}`, 14, finalY + 12);
+  doc.text(`Donem Toplam Borc: ${statementTotalDebit.toLocaleString('tr-TR')} TL`, 14, finalY + 18);
+  doc.text(`Donem Toplam Alacak: ${statementTotalCredit.toLocaleString('tr-TR')} TL`, 14, finalY + 24);
+
+  doc.setFontSize(11);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    `GUNCEL BAKIYE: ${formatBalanceTag(statementAccount.balance ?? 0).replace('₺', 'TL')}`,
+    14,
+    finalY + 33
+  );
+
+  const fileSlug = safeName.replace(/[^a-zA-Z0-9]+/g, '_');
+  doc.save(`Ekstre_${fileSlug}.pdf`);
+};
   const statementTotalDebit = transactions.reduce((sum, t) => sum + t.debit, 0);
   const statementTotalCredit = transactions.reduce((sum, t) => sum + t.credit, 0);
 
@@ -629,14 +729,22 @@ const openingBalance = Math.abs(rawOpeningBalance) < 0.01 ? 0 : rawOpeningBalanc
 </div>
 
             {/* Modal Alt Bilgi */}
-            <div className="flex justify-end gap-2 px-6 py-4 border-t border-slate-100 bg-slate-50/60">
-              <button
-                onClick={() => setStatementAccount(null)}
-                className="px-5 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-bold rounded-xl transition-colors cursor-pointer"
-              >
-                Kapat
-              </button>
-            </div>
+<div className="flex justify-end gap-2 px-6 py-4 border-t border-slate-100 bg-slate-50/60">
+  <button
+    type="button"
+    onClick={generateStatementPdf}
+    disabled={loadingTransactions}
+    className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-bold rounded-xl shadow-sm transition-colors cursor-pointer"
+  >
+    📄 PDF Ekstre İndir
+  </button>
+  <button
+    onClick={() => setStatementAccount(null)}
+    className="px-5 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-bold rounded-xl transition-colors cursor-pointer"
+  >
+    Kapat
+  </button>
+</div>
           </div>
         </div>
       )}
