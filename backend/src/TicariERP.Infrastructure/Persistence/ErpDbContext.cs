@@ -25,6 +25,8 @@ public class ErpDbContext : IdentityDbContext<AppUser, IdentityRole, string>
     public DbSet<StockMovement> StockMovements { get; set; }
 
     public DbSet<CurrentAccountTransaction> CurrentAccountTransactions { get; set; }
+    public DbSet<Purchase> Purchases { get; set; }
+    public DbSet<PurchaseDetail> PurchaseDetails { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -74,6 +76,41 @@ public class ErpDbContext : IdentityDbContext<AppUser, IdentityRole, string>
           .HasForeignKey(t => t.CurrentAccountId)
           .OnDelete(DeleteBehavior.Cascade);
 });
+
+        modelBuilder.Entity<Purchase>(entity =>
+        {
+            entity.HasKey(p => p.Id);
+            entity.Property(p => p.PurchaseNumber).IsRequired().HasMaxLength(50);
+            entity.Property(p => p.SupplierInvoiceNo).HasMaxLength(50);
+            entity.Property(p => p.TotalAmount).HasPrecision(18, 2);
+            entity.Property(p => p.Description).HasMaxLength(300);
+
+            entity.HasOne(p => p.CurrentAccount)
+                  .WithMany()
+                  .HasForeignKey(p => p.CurrentAccountId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(p => p.Warehouse)
+                  .WithMany()
+                  .HasForeignKey(p => p.WarehouseId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PurchaseDetail>(entity =>
+        {
+            entity.HasKey(pd => pd.Id);
+            entity.Property(pd => pd.UnitPrice).HasPrecision(18, 2);
+
+            entity.HasOne(pd => pd.Purchase)
+                  .WithMany(p => p.PurchaseDetails)
+                  .HasForeignKey(pd => pd.PurchaseId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(pd => pd.Product)
+                  .WithMany()
+                  .HasForeignKey(pd => pd.ProductId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
     }
 
 
