@@ -41,7 +41,9 @@ const TRANSACTION_BADGES: Record<string, { label: string; cls: string }> = {
   Satis: { label: 'Satış', cls: 'bg-amber-100 text-amber-700' },
   Borclandirma: { label: 'Borçlandırma', cls: 'bg-orange-100 text-orange-700' },
   Tahsilat: { label: 'Tahsilat', cls: 'bg-emerald-100 text-emerald-700' },
-  Iptal: { label: 'Sipariş İptali', cls: 'bg-blue-100 text-blue-700' }
+  Iptal: { label: 'Sipariş İptali', cls: 'bg-blue-100 text-blue-700' },
+  Alis: { label: 'Alış Faturası', cls: 'bg-indigo-100 text-indigo-700' },
+AlisIptal: { label: 'Alış İptali', cls: 'bg-rose-100 text-rose-700' }
 };
 
 export default function CurrentAccountsPage() {

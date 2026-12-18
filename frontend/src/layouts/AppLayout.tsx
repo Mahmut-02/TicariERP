@@ -93,6 +93,10 @@ export default function AppLayout() {
             <span className="mr-3 opacity-80">🛒</span> Siparişler
           </Link>
           
+          <Link to="/satin-alma" className={getNavClass('/satin-alma')}>
+  <span className="mr-3 opacity-80">📥</span> Satın Alma
+</Link>
+
           <Link to="/depolar" className={getNavClass('/depolar')}>
             <span className="mr-3 opacity-80">🏭</span> Depolar
           </Link>
