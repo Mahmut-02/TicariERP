@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 interface CurrentAccount {
   id: string;
@@ -48,6 +50,15 @@ interface CartItem {
 }
 
 const API_BASE = 'http://localhost:5285/api';
+
+const trToAscii = (text: string) =>
+  text
+    .replace(/ğ/g, 'g').replace(/Ğ/g, 'G')
+    .replace(/ü/g, 'u').replace(/Ü/g, 'U')
+    .replace(/ş/g, 's').replace(/Ş/g, 'S')
+    .replace(/ı/g, 'i').replace(/İ/g, 'I')
+    .replace(/ö/g, 'o').replace(/Ö/g, 'O')
+    .replace(/ç/g, 'c').replace(/Ç/g, 'C');
 
 export default function PurchasesPage() {
   const [purchases, setPurchases] = useState<Purchase[]>([]);
@@ -232,6 +243,90 @@ export default function PurchasesPage() {
         setError(err.response?.data?.message || err.message || 'İptal işlemi başarısız.');
       });
   };
+
+  const generatePurchasePdf = (purchase: Purchase) => {
+  const doc = new jsPDF();
+  const dateStr = new Date(purchase.purchaseDate).toLocaleString('tr-TR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+
+  doc.setFontSize(18);
+  doc.setTextColor(15, 23, 42);
+  doc.text('TICARI ERP', 14, 20);
+
+  doc.setFontSize(14);
+  doc.setTextColor(79, 70, 229);
+  doc.text('SATIN ALMA / MAL KABUL FISI', 14, 31);
+
+  doc.setFontSize(10);
+  doc.setTextColor(51, 65, 85);
+  doc.text(`Belge No: ${purchase.purchaseNumber}`, 14, 42);
+  doc.text(`Tarih: ${dateStr}`, 14, 48);
+  doc.text(`Tedarikci: ${trToAscii(purchase.currentAccount?.name || '-')}`, 14, 54);
+  doc.text(
+    `Mal Kabul Deposu: ${trToAscii(purchase.warehouse?.name || '-')}${purchase.warehouse?.code ? ` (${purchase.warehouse.code})` : ''}`,
+    14,
+    60
+  );
+
+  let nextY = 66;
+  if (purchase.supplierInvoiceNo) {
+    doc.text(`Tedarikci Fatura No: ${trToAscii(purchase.supplierInvoiceNo)}`, 14, nextY);
+    nextY += 6;
+  }
+  if (purchase.description) {
+    doc.text(`Aciklama: ${trToAscii(purchase.description)}`, 14, nextY);
+    nextY += 6;
+  }
+
+  const rows = (purchase.purchaseDetails || []).map((d, index) => [
+    String(index + 1),
+    trToAscii(d.product?.name || 'Urun'),
+    String(d.quantity),
+    `${d.unitPrice.toLocaleString('tr-TR')} TL`,
+    `${(d.quantity * d.unitPrice).toLocaleString('tr-TR')} TL`
+  ]);
+
+  autoTable(doc, {
+    startY: nextY + 4,
+    head: [['#', 'Urun Adi', 'Miktar', 'Alis Birim Fiyati', 'Satir Toplami']],
+    body: rows.length > 0 ? rows : [['-', 'Kalem bulunmuyor', '-', '-', '-']],
+    theme: 'grid',
+    styles: { fontSize: 9 },
+    headStyles: { fillColor: [79, 70, 229] },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 12 },
+      2: { halign: 'right' },
+      3: { halign: 'right' },
+      4: { halign: 'right', fontStyle: 'bold' }
+    }
+  });
+
+  const finalY = (doc as any).lastAutoTable.finalY || nextY + 20;
+  doc.setFontSize(12);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    `GENEL TOPLAM: ${purchase.totalAmount.toLocaleString('tr-TR')} TL`,
+    196,
+    finalY + 12,
+    { align: 'right' }
+  );
+
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(100, 116, 139);
+  doc.text('Teslim Eden (Tedarikci)', 24, finalY + 34);
+  doc.text('Teslim Alan (Depo Sorumlusu)', 135, finalY + 34);
+  doc.line(18, finalY + 46, 72, finalY + 46);
+  doc.line(130, finalY + 46, 190, finalY + 46);
+
+  doc.save(`SatinAlma_${purchase.purchaseNumber}.pdf`);
+};
 
   return (
     <div className="space-y-8 animate-fade-in">
@@ -499,13 +594,22 @@ export default function PurchasesPage() {
                       {p.totalAmount.toLocaleString('tr-TR')} ₺
                     </td>
                     <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                      <button
-                        onClick={() => handleDeletePurchase(p.id, p.purchaseNumber)}
-                        className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold rounded-lg transition-colors cursor-pointer"
-                      >
-                        İptal Et
-                      </button>
-                    </td>
+  <div className="inline-flex items-center gap-2">
+    <button
+      type="button"
+      onClick={() => generatePurchasePdf(p)}
+      className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-xs font-bold rounded-lg transition-colors cursor-pointer"
+    >
+      📄 PDF
+    </button>
+    <button
+      onClick={() => handleDeletePurchase(p.id, p.purchaseNumber)}
+      className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold rounded-lg transition-colors cursor-pointer"
+    >
+      İptal Et
+    </button>
+  </div>
+</td>
                   </tr>
                 ))}
               </tbody>
