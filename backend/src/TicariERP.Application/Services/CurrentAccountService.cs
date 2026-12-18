@@ -38,7 +38,8 @@ public class CurrentAccountService : ICurrentAccountService
             Type = dto.Type,
             TaxOffice = dto.TaxOffice,
             TaxNumber = dto.TaxNumber,
-            Address = dto.Address
+            Address = dto.Address,
+            PaymentTermDays = dto.PaymentTermDays
         };
 
         // 2. Dönüştürülen nesne, veritabanına eklenmesi için Repository'e iletilir.
@@ -58,6 +59,7 @@ public class CurrentAccountService : ICurrentAccountService
         existingAccount.TaxOffice = dto.TaxOffice;
         existingAccount.TaxNumber = dto.TaxNumber;
         existingAccount.Address = dto.Address;
+        existingAccount.PaymentTermDays = dto.PaymentTermDays;
 
         // 3. Güncellenen nesne Repository'e iletilir.
         await _repository.UpdateAsync(existingAccount);

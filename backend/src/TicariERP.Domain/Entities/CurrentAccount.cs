@@ -10,4 +10,6 @@ public class CurrentAccount
     public string? TaxNumber { get; set; }
     public string? Address { get; set; }
     public decimal Balance { get; set; } = 0;
+    public int PaymentTermDays { get; set; } = 0; // Varsayılan vade günü (0 = Peşin)
+
 }

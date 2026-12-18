@@ -8,4 +8,5 @@ public class CreateCurrentAccountDto
     public string? TaxOffice { get; set; }
     public string? TaxNumber { get; set; }
     public string? Address { get; set; }
+    public int PaymentTermDays { get; set; } = 0;
 }

@@ -17,5 +17,8 @@ public class CreateCurrentAccountDtoValidator : AbstractValidator<CreateCurrentA
 
         RuleFor(x => x.Type)
             .NotEmpty().WithMessage("Cari tipi (Müşteri/Tedarikçi) seçilmelidir.");
+
+        RuleFor(x => x.PaymentTermDays)
+.GreaterThanOrEqualTo(0).WithMessage("Vade günü negatif olamaz.");
     }
 }

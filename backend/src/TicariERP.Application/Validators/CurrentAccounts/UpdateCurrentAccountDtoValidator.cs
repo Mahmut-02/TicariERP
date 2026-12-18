@@ -17,5 +17,8 @@ public class UpdateCurrentAccountDtoValidator : AbstractValidator<UpdateCurrentA
         RuleFor(x => x.Name)
             .NotEmpty().WithMessage("Cari adı veya unvanı boş bırakılamaz.")
             .MaximumLength(200).WithMessage("Cari adı en fazla 200 karakter olabilir.");
+
+        RuleFor(x => x.PaymentTermDays)
+    .GreaterThanOrEqualTo(0).WithMessage("Vade günü negatif olamaz.");
     }
 }
