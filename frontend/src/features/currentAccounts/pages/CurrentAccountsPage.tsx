@@ -21,6 +21,7 @@ interface CurrentAccount {
   taxNumber?: string;
   address?: string;
   balance: number;
+  paymentTermDays?: number;
 }
 
 interface AccountTransaction {
@@ -51,6 +52,9 @@ export default function CurrentAccountsPage() {
   const [name, setName] = useState('');
   const [taxNumber, setTaxNumber] = useState('');
   const [address, setAddress] = useState('');
+  const [type, setType] = useState<'Müşteri' | 'Tedarikçi' | 'Her İkisi'>('Müşteri');
+const [paymentTermDays, setPaymentTermDays] = useState('0');
+const [typeFilter, setTypeFilter] = useState<'Tümü' | 'Müşteri' | 'Tedarikçi' | 'Her İkisi'>('Tümü');
   const [editId, setEditId] = useState<string | null>(null);
 
   // Tahsilat / Borçlandırma Modal State
@@ -86,7 +90,13 @@ export default function CurrentAccountsPage() {
     setError(null);
     setSuccess(null);
 
-    const payload = { name, taxNumber, address };
+    const payload = {
+  name,
+  taxNumber,
+  address,
+  type,
+  paymentTermDays: Number(paymentTermDays) || 0
+};
 
     if (editId) {
       axios.put(`${API_BASE}/CurrentAccounts/${editId}`, payload, getAuthHeaders())
@@ -112,6 +122,8 @@ export default function CurrentAccountsPage() {
     setName(acc.name);
     setTaxNumber(acc.taxNumber || '');
     setAddress(acc.address || '');
+    setType((acc.type as 'Müşteri' | 'Tedarikçi' | 'Her İkisi') || 'Müşteri');
+setPaymentTermDays(String(acc.paymentTermDays ?? 0));
   };
 
   const handleDelete = (id: string) => {
@@ -192,6 +204,8 @@ export default function CurrentAccountsPage() {
     setTaxNumber('');
     setAddress('');
     setEditId(null);
+    setType('Müşteri');
+setPaymentTermDays('0');
   };
 
   const totalReceivable = accounts.reduce((sum, acc) => sum + (acc.balance > 0 ? acc.balance : 0), 0);
@@ -304,6 +318,11 @@ const generateStatementPdf = () => {
   const cardClasses =
     'bg-white p-6 rounded-2xl shadow-md shadow-slate-200/60 hover:shadow-2xl hover:shadow-slate-300/60 hover:-translate-y-2 transition-all duration-300 ease-out flex flex-col group';
 
+  const filteredAccounts = accounts.filter(acc => {
+    if (typeFilter === 'Tümü') return true;
+    return (acc.type || 'Müşteri') === typeFilter;
+  });
+
   return (
     <div className="space-y-8 animate-fade-in">
       {/* BAŞLIK VE TOPLAM ALACAK */}
@@ -360,6 +379,35 @@ const generateStatementPdf = () => {
             />
           </div>
 
+          <div className="w-full md:w-44">
+  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+    Cari Tipi
+  </label>
+  <select
+    value={type}
+    onChange={e => setType(e.target.value as 'Müşteri' | 'Tedarikçi' | 'Her İkisi')}
+    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-700 font-medium cursor-pointer"
+  >
+    <option value="Müşteri">Müşteri</option>
+    <option value="Tedarikçi">Tedarikçi</option>
+    <option value="Her İkisi">Her İkisi</option>
+  </select>
+</div>
+
+<div className="w-full md:w-32">
+  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+    Vade (Gün)
+  </label>
+  <input
+    type="number"
+    min="0"
+    value={paymentTermDays}
+    onChange={e => setPaymentTermDays(e.target.value)}
+    placeholder="0 = Peşin"
+    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-700 font-medium"
+  />
+</div>
+
           <div className="flex-1 w-full">
             <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
               Açık Adres (Opsiyonel)
@@ -393,9 +441,33 @@ const generateStatementPdf = () => {
         </form>
       </div>
 
+      
+
+    
+      
+
+      {/* TİP FİLTRE SEKMELERİ */}
+      <div className="flex flex-wrap gap-2">
+        {(['Tümü', 'Müşteri', 'Tedarikçi', 'Her İkisi'] as const).map(tab => (
+          <button
+            key={tab}
+            type="button"
+            onClick={() => setTypeFilter(tab)}
+            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all cursor-pointer ${
+              typeFilter === tab
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
+            }`}
+          >
+            {tab}
+          </button>
+        ))}
+      </div>
+
+     
       {/* MÜŞTERİ KARTLARI LİSTESİ */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {accounts.map(acc => {
+        {filteredAccounts.map(acc => {
           const balance = acc.balance ?? 0;
           const balanceBadge =
             balance > 0
@@ -479,7 +551,7 @@ const generateStatementPdf = () => {
           );
         })}
 
-        {accounts.length === 0 && (
+        {filteredAccounts.length === 0 && (
           <div className="col-span-full py-10 text-center text-slate-400 font-medium">
             Henüz hiç cari hesap eklenmemiş.
           </div>
