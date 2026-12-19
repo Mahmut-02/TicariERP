@@ -16,5 +16,11 @@ public class CreateOrderDetailDtoValidator : AbstractValidator<CreateOrderDetail
 
         RuleFor(x => x.UnitPrice)
             .GreaterThanOrEqualTo(0).WithMessage("Birim fiyat 0'dan küçük olamaz.");
+
+        RuleFor(x => x.DiscountRate)
+            .InclusiveBetween(0, 100).WithMessage("İndirim oranı %0 ile %100 arasında olmalıdır.");
+
+        RuleFor(x => x.VatRate)
+            .InclusiveBetween(0, 100).WithMessage("KDV oranı %0 ile %100 arasında olmalıdır.");
     }
 }

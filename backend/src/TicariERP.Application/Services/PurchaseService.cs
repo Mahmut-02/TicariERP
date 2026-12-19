@@ -44,22 +44,34 @@ public class PurchaseService : IPurchaseService
         var supplier = await _currentAccountRepository.GetByIdAsync(dto.CurrentAccountId)
             ?? throw new InvalidOperationException("Seçilen tedarikçi cari bulunamadı.");
 
+        var purchaseDate = dto.PurchaseDate == default ? DateTime.UtcNow : dto.PurchaseDate.ToUniversalTime();
+        var dueDate = dto.DueDate.HasValue
+            ? dto.DueDate.Value.ToUniversalTime()
+            : purchaseDate.AddDays(supplier.PaymentTermDays);
+
         var purchaseId = Guid.NewGuid();
         var purchase = new Purchase
         {
             Id = purchaseId,
             PurchaseNumber = $"AL-{DateTime.Now:yyyyMMdd}-{Guid.NewGuid().ToString().Substring(0, 4).ToUpper()}",
             SupplierInvoiceNo = string.IsNullOrWhiteSpace(dto.SupplierInvoiceNo) ? null : dto.SupplierInvoiceNo.Trim(),
-            PurchaseDate = dto.PurchaseDate == default ? DateTime.UtcNow : dto.PurchaseDate,
+            PurchaseDate = purchaseDate,
+            DueDate = dueDate,
             CurrentAccountId = dto.CurrentAccountId,
             WarehouseId = dto.WarehouseId,
             Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim(),
+            SubTotal = 0,
+            DiscountTotal = 0,
+            VatTotal = 0,
             TotalAmount = 0
         };
 
-        decimal calculatedTotal = 0;
+        decimal subTotal = 0;
+        decimal discountTotal = 0;
+        decimal vatTotal = 0;
+        decimal grandTotal = 0;
 
-        // 1. Kalemleri doğrula ve toplam tutarı hesapla
+        // 1. Kalemleri doğrula ve Brüt / İndirim / KDV / Genel Toplam hesapla
         foreach (var detailDto in dto.Details)
         {
             if (detailDto.Quantity <= 0)
@@ -68,10 +80,25 @@ public class PurchaseService : IPurchaseService
             if (detailDto.UnitPrice < 0)
                 throw new InvalidOperationException("Alış birim fiyatı negatif olamaz.");
 
+            if (detailDto.DiscountRate < 0 || detailDto.DiscountRate > 100)
+                throw new InvalidOperationException("İndirim oranı %0 ile %100 arasında olmalıdır.");
+
+            if (detailDto.VatRate < 0 || detailDto.VatRate > 100)
+                throw new InvalidOperationException("KDV oranı %0 ile %100 arasında olmalıdır.");
+
             _ = await _productRepository.GetByIdAsync(detailDto.ProductId)
                 ?? throw new InvalidOperationException("Faturadaki ürünlerden biri sistemde bulunamadı.");
 
-            calculatedTotal += detailDto.Quantity * detailDto.UnitPrice;
+            var lineGross = detailDto.Quantity * detailDto.UnitPrice;
+            var lineDiscount = Math.Round(lineGross * (detailDto.DiscountRate / 100m), 2);
+            var lineNet = lineGross - lineDiscount;
+            var lineVat = Math.Round(lineNet * (detailDto.VatRate / 100m), 2);
+            var lineTotal = lineNet + lineVat;
+
+            subTotal += lineGross;
+            discountTotal += lineDiscount;
+            vatTotal += lineVat;
+            grandTotal += lineTotal;
 
             purchase.PurchaseDetails.Add(new PurchaseDetail
             {
@@ -79,11 +106,19 @@ public class PurchaseService : IPurchaseService
                 PurchaseId = purchaseId,
                 ProductId = detailDto.ProductId,
                 Quantity = detailDto.Quantity,
-                UnitPrice = detailDto.UnitPrice
+                UnitPrice = detailDto.UnitPrice,
+                DiscountRate = detailDto.DiscountRate,
+                DiscountAmount = lineDiscount,
+                VatRate = detailDto.VatRate,
+                VatAmount = lineVat,
+                LineTotal = lineTotal
             });
         }
 
-        purchase.TotalAmount = calculatedTotal;
+        purchase.SubTotal = subTotal;
+        purchase.DiscountTotal = discountTotal;
+        purchase.VatTotal = vatTotal;
+        purchase.TotalAmount = grandTotal;
 
         // 2. Satın alma kaydını oluştur
         await _purchaseRepository.AddAsync(purchase);
@@ -102,7 +137,7 @@ public class PurchaseService : IPurchaseService
             });
         }
 
-        // 4. Tedarikçi carisini alacaklandır (Balance azalır) ve ekstreye işle
+        // 4. Tedarikçi carisini KDV dahil genel toplamla alacaklandır ve ekstreye işle
         supplier.Balance -= purchase.TotalAmount;
         await _currentAccountRepository.UpdateAsync(supplier);
 
@@ -120,10 +155,9 @@ public class PurchaseService : IPurchaseService
             Credit = purchase.TotalAmount,
             BalanceAfter = supplier.Balance,
             ReferenceNo = purchase.PurchaseNumber,
-            Description = $"Alış faturası ({invoiceSuffix})"
+            Description = $"Alış faturası ({invoiceSuffix}) - Vade: {dueDate:dd.MM.yyyy}"
         });
     }
-
     public async Task DeleteAsync(Guid id)
     {
         var purchase = await _purchaseRepository.GetByIdWithDetailsAsync(id)

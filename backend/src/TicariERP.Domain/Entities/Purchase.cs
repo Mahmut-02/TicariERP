@@ -8,6 +8,11 @@ public class Purchase
     public DateTime PurchaseDate { get; set; } = DateTime.UtcNow;
     public Guid CurrentAccountId { get; set; }                   // Tedarikçi cari
     public Guid WarehouseId { get; set; }                        // Mal kabul deposu
+
+    public DateTime? DueDate { get; set; }        // Belgeye özel vade tarihi
+    public decimal SubTotal { get; set; }         // Brüt toplam
+    public decimal DiscountTotal { get; set; }    // Toplam indirim
+    public decimal VatTotal { get; set; }         // Toplam KDV
     public decimal TotalAmount { get; set; }
     public string? Description { get; set; }
 
